@@ -23,6 +23,24 @@ export type Study = {
   ind: string;
   dose?: string;
   doi?: string;
+  /** Title for a PubMed search link when the study has no DOI */
+  ti?: string;
+  /** a mixture of several ingredients although only one herb is listed */
+  mx?: 1;
+  /** trial quality from the abstract: r randomized, b blinded, p placebo-controlled */
+  q?: string;
+  /** summary says nothing (e.g. "Přehledový článek.") – hidden from result tiles, kept in Studie */
+  e?: 1;
+  /** from the abstract: f forms, r routes, p plant parts, n people, k studies (reviews), dv dose, du duration */
+  po?: {
+    f?: string[];
+    r?: string[];
+    p?: string[];
+    n?: number;
+    k?: number;
+    dv?: string;
+    du?: string;
+  };
 };
 export type Topic = { k: string; n: string; kw: string };
 export type Nem = {
@@ -76,7 +94,8 @@ export type LLData = {
   species: Species[];
   forms: Record<string, [string, string, string, string]>;
   months: Record<string, number[]>;
-  trad: [string, string, string, string][];
+  /** [herb, tradition, topic, use, regex of the specific use in study texts] */
+  trad: [string, string, string, string, string?][];
   related: Record<string, string[]>;
   order: string[];
   warn: Record<string, [string, string][]>;
@@ -121,6 +140,10 @@ export type LLData = {
   sl?: string[];
   /** Registered medicines (SÚKL DLP): [product name, medicine group key from meds.ts]. */
   lk?: [string, string][];
+  /** SÚKL product name → ATC level-3 code */
+  sla?: Record<string, string>;
+  /** ATC level-3 code → Czech group name */
+  atc?: Record<string, string>;
   ixg?: { g: string; it: IxItem[] }[];
 };
 export type Grade = "S" | "A" | "B" | "C";

@@ -1,3 +1,5 @@
+import { impliedFlags } from "./treats";
+import { A11Y_BOOT_SCRIPT } from "./a11y";
 import {
   createContext,
   useCallback,
@@ -25,8 +27,11 @@ const KEY_DOMA = "ll-doma";
 export const POTIZ_PREFIXES = ["t:", "n:"] as const;
 /** Chosen profile picture: "avatar:<preset>" or "avatar:own" (uploaded photo), also in the flags. */
 export const AVATAR_PREFIX = "avatar:";
-/** Saved favourites were replaced by "Mám doma"; moved once per browser. */
-const KEY_FAV_MOVED = "ll-fav-presunuto";
+/** Explicit consent to processing health data with the account: flag "souhlas:<YYYY-MM-DD>". */
+export const CONSENT_PREFIX = "souhlas:";
+const keepFlag = (f: string) => f.startsWith(AVATAR_PREFIX) || f.startsWith(CONSENT_PREFIX);
+/** "Chci koupit" list lives in the flags as "buy:<species key>". */
+export const BUY_PREFIX = "buy:";
 export type Vysadba = Record<string, Planting>;
 const KEY_THEME = "ll-theme";
 /** Medicines of a signed-out user (moved to the account on sign-in). */
@@ -113,9 +118,12 @@ type Ctx = {
   setUI: (patch: Partial<UIState> | ((s: UIState) => Partial<UIState>)) => void;
   prof: ReadonlySet<string>;
   toggleProf: (k: string, on: boolean) => void;
-  /** Herbs saved to "Můj seznam" (signed-in only; stored in the profile flags as "fav:<key>"). */
+  /** Favourite herbs (♡), stored in the profile flags as "fav:<key>" – works signed out too. */
   favs: string[];
   toggleFav: (k: string) => void;
+  /** "Chci koupit" list, flags "buy:<key>". */
+  buys: string[];
+  toggleBuy: (k: string) => void;
   doma: string[];
   toggleDoma: (k: string) => void;
   /** Herbs the user grows or plans to grow (Zahrádka) – shared by every "Chci pěstovat" button. */
@@ -125,6 +133,13 @@ type Ctx = {
   avatar: string;
   setAvatar: (a: string) => void;
   resetData: () => Promise<boolean>;
+  /** Date of the health-data consent ("" = not given). */
+  consent: string;
+  giveConsent: () => void;
+  /** Withdraws the consent and deletes the health data from the account and this device. */
+  withdrawConsent: () => Promise<boolean>;
+  /** Deletes the profile data (account row, this device) and signs out. */
+  deleteAccount: () => Promise<boolean>;
   theme: Theme;
   setTheme: (t: Theme) => void;
 };
@@ -203,6 +218,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       }
       setAccount({ id: user.id, email: user.email ?? "", name: row?.display_name || metaName });
       const fl = new Set(row?.flags ?? []);
+      // consent ticked at sign-up travels in the user metadata until the first sign-in
+      const metaCons = String(user.user_metadata?.["souhlas_zdravi"] ?? "");
+      if (metaCons && ![...fl].some((f) => f.startsWith(CONSENT_PREFIX))) {
+        fl.add(CONSENT_PREFIX + metaCons);
+        void supabase
+          .from("profiles")
+          .update({ flags: [...fl] })
+          .eq("id", user.id);
+      }
       // profile picture chosen at sign-up travels in the user metadata until the first sign-in
       const metaAv = String(user.user_metadata?.["avatar"] ?? "");
       if (metaAv && ![...fl].some((f) => f.startsWith(AVATAR_PREFIX))) {
@@ -251,7 +275,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   /** "Vymazat moje data": everything the user entered except account, name, picture and theme. */
   const resetData = useCallback(async () => {
-    const keep = [...flags].filter((f) => f.startsWith(AVATAR_PREFIX));
+    const keep = [...flags].filter(keepFlag);
     setFlags(new Set(keep));
     setMedsState([]);
     setMedsOther("");
@@ -275,6 +299,51 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (uid.current) return saveRow({ flags: keep, meds: [], meds_other: "" });
     return true;
   }, [flags, saveRow]);
+  const consent = useMemo(
+    () => ([...flags].find((f) => f.startsWith(CONSENT_PREFIX)) ?? "").slice(CONSENT_PREFIX.length),
+    [flags],
+  );
+  const giveConsent = useCallback(() => {
+    const d = new Date().toISOString().slice(0, 10);
+    setFlags((p) => {
+      const n = new Set([...p].filter((f) => !f.startsWith(CONSENT_PREFIX)));
+      n.add(CONSENT_PREFIX + d);
+      if (uid.current) void saveRow({ flags: [...n] });
+      else write(KEY_PROFILE, [...n]);
+      return n;
+    });
+  }, [saveRow]);
+  const withdrawConsent = useCallback(async () => {
+    const keep = [...flags].filter((f) => f.startsWith(AVATAR_PREFIX));
+    const ok = await resetData();
+    setFlags(new Set(keep));
+    write(KEY_PROFILE, keep);
+    if (uid.current) return (await saveRow({ flags: keep, meds: [], meds_other: "" })) && ok;
+    return ok;
+  }, [flags, resetData, saveRow]);
+  const deleteAccount = useCallback(async () => {
+    const id = uid.current;
+    await resetData();
+    setFlags(new Set());
+    write(KEY_PROFILE, []);
+    let ok = true;
+    if (id) {
+      // the row may not be deletable from the app: then at least empty every field
+      const del = await supabase.from("profiles").delete().eq("id", id);
+      if (del.error)
+        ok = !(
+          await supabase
+            .from("profiles")
+            .update({ display_name: "", flags: [], meds: [], meds_other: "" })
+            .eq("id", id)
+        ).error;
+      await supabase.auth.updateUser({
+        data: { display_name: "", avatar: "", souhlas_zdravi: "" },
+      });
+      await supabase.auth.signOut();
+    }
+    return ok;
+  }, [resetData]);
   const setUI = useCallback<Ctx["setUI"]>((patch) => {
     setUIState((s) => ({ ...s, ...(typeof patch == "function" ? patch(s) : patch) }));
   }, []);
@@ -343,16 +412,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     () => [...flags].filter((f) => f.startsWith(FAV_PREFIX)).map((f) => f.slice(FAV_PREFIX.length)),
     [flags],
   );
-  // One-time move of the old "Uložit do seznamu" favourites into "Mám doma".
-  useEffect(() => {
-    if (!favs.length || read<boolean>(KEY_FAV_MOVED, false)) return;
-    setDoma((d) => {
-      const n = [...new Set([...d, ...favs])];
-      write(KEY_DOMA, n);
-      return n;
-    });
-    write(KEY_FAV_MOVED, true);
-  }, [favs]);
+  /** "Chci koupit" list: profile flags "buy:<species key>". */
+  const buys = useMemo(
+    () => [...flags].filter((f) => f.startsWith(BUY_PREFIX)).map((f) => f.slice(BUY_PREFIX.length)),
+    [flags],
+  );
   const avatar = useMemo(
     () => [...flags].find((f) => f.startsWith(AVATAR_PREFIX))?.slice(AVATAR_PREFIX.length) ?? "",
     [flags],
@@ -370,18 +434,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [saveRow],
   );
   const toggleFav = useCallback(
-    (k: string) => {
-      if (!uid.current) return;
-      toggleProf(FAV_PREFIX + k, !flags.has(FAV_PREFIX + k));
-    },
+    (k: string) => toggleProf(FAV_PREFIX + k, !flags.has(FAV_PREFIX + k)),
+    [flags, toggleProf],
+  );
+  const toggleBuy = useCallback(
+    (k: string) => toggleProf(BUY_PREFIX + k, !flags.has(BUY_PREFIX + k)),
     [flags, toggleProf],
   );
 
   // Everything that checks warnings reads one set: profile checkboxes plus "med:<key>" entries.
-  const prof = useMemo<ReadonlySet<string>>(
-    () => (meds.length ? new Set([...flags, ...meds.map((m) => MED_PREFIX + m)]) : flags),
-    [flags, meds],
-  );
+  // Medicines typed by name imply their condition too (a blood thinner → "krev").
+  const prof = useMemo<ReadonlySet<string>>(() => {
+    const own = medsOther.split("\n").filter(Boolean);
+    const implied = impliedFlags(own).filter((f) => !flags.has(f));
+    return meds.length || implied.length
+      ? new Set([...flags, ...implied, ...meds.map((m) => MED_PREFIX + m)])
+      : flags;
+  }, [flags, meds, medsOther]);
 
   const value = useMemo(
     () => ({
@@ -399,6 +468,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       toggleProf,
       favs,
       toggleFav,
+      buys,
+      toggleBuy,
       doma,
       toggleDoma,
       vys,
@@ -406,6 +477,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       avatar,
       setAvatar,
       resetData,
+      consent,
+      giveConsent,
+      withdrawConsent,
+      deleteAccount,
       theme,
       setTheme,
     }),
@@ -424,6 +499,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       toggleProf,
       favs,
       toggleFav,
+      buys,
+      toggleBuy,
       doma,
       toggleDoma,
       vys,
@@ -431,6 +508,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       avatar,
       setAvatar,
       resetData,
+      consent,
+      giveConsent,
+      withdrawConsent,
+      deleteAccount,
       theme,
       setTheme,
     ],
@@ -445,4 +526,6 @@ export function useApp() {
 }
 
 /** Inline script for <head>: applies the saved theme before first paint. */
-export const THEME_BOOT_SCRIPT = `try{if(JSON.parse(localStorage.getItem("${KEY_THEME}"))==="dark"){document.documentElement.classList.add("dark")}}catch(e){}`;
+export const THEME_BOOT_SCRIPT =
+  `try{if(JSON.parse(localStorage.getItem("${KEY_THEME}"))==="dark"){document.documentElement.classList.add("dark")}}catch(e){}` +
+  A11Y_BOOT_SCRIPT;

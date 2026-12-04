@@ -15,7 +15,7 @@ const SLIDES = [
   },
   {
     ic: "💊",
-    h: "Moje léky a bezpečnost",
+    h: "Moje zdraví a bezpečnost",
     t: "Vyplňte léky a nemoci a aplikace upozorní, které byliny se s nimi nesnesou a co nekombinovat.",
   },
   {
@@ -95,6 +95,9 @@ export function Uvod() {
         </div>
         {last ? (
           <div className="uvod-btns">
+            <button type="button" className="btn ghost" onClick={() => done()}>
+              Začít
+            </button>
             <button
               type="button"
               className="btn"
@@ -107,17 +110,11 @@ export function Uvod() {
                 done("/auth");
               }}
             >
-              Registrovat se
-            </button>
-            <button type="button" className="btn ghost" onClick={() => done("/auth")}>
-              Přihlásit se
-            </button>
-            <button type="button" className="linkish uvod-later" onClick={() => done()}>
-              Pokračovat bez přihlášení
+              Registrovat
             </button>
           </div>
         ) : (
-          <div className="uvod-btns">
+          <div className={`uvod-btns${i == 0 ? " first" : ""}`}>
             {i > 0 ? (
               <button type="button" className="btn ghost" onClick={() => setI(i - 1)}>
                 Zpět

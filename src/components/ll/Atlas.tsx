@@ -5,7 +5,8 @@ import { photo } from "@/lib/ll/photos";
 import { useApp } from "@/lib/ll/store";
 import { riskOf } from "@/lib/ll/risks";
 import { AtlasExtras } from "./Babske";
-import { MineButtons, SpeciesLink, XField } from "./common";
+import { MineRow, SpeciesLink, XField, backTarget } from "./common";
+import { AYUR } from "@/lib/ll/tradice";
 
 /** How many herbs/mushrooms the Atlas shows before "Rozbalit vše". */
 export const ATLAS_FIRST = 8;
@@ -14,50 +15,80 @@ const GW: Record<string, number> = { S: 4, A: 3, B: 2 };
 export const evidenceWeight = (k: string) =>
   TOP.reduce((a, t) => a + (GW[grade(k, t.k) ?? ""] ?? 0), 0);
 
-const FILTERS: [string, string][] = [
-  ["vse", "Vše"],
+/** Groups (a herb belongs to one) – several chosen ones are added together. */
+const KATS: [string, string][] = [
   ["bylina", "Byliny z ČR"],
   ["houba", "Houby"],
   ["exot", "Dovážené"],
   ["vcela", "Včelí produkty"],
   ["potr", "Potraviny"],
+];
+/** Properties – each chosen one must hold. */
+const ATTRS: [string, string][] = [
+  ["doma", "✓ Mám doma"],
+  ["fav", "♡ Oblíbené"],
   ["tcm", "Čínská medicína"],
+  ["ayur", "Ajurvéda"],
   ["cr", "Roste v ČR"],
   ["pest", "Lze pěstovat doma"],
 ];
 
-/** The Atlas list for a filter and search, in the order the Atlas shows it. */
-export function atlasList(f: string, search: string, doma: string[]) {
+/** Always-visible filters; the rest sit under "Další filtry". */
+const MAIN_F: [string, string][] = [ATTRS[0]!, ATTRS[1]!, KATS[0]!];
+const MORE_F: [string, string][] = [...KATS.slice(1), ...ATTRS.slice(2)];
+
+/** Chosen filters from the UI state ("" or "vse" = nothing chosen = everything). */
+export const filtersOf = (f: string) => f.split(",").filter((x) => x && x != "vse");
+
+/** The Atlas list for the chosen filters and search, in the order the Atlas shows it. */
+export function atlasList(f: string, search: string, doma: string[], favs: string[] = []) {
   const q = norm(search);
+  const sel = filtersOf(f);
+  const kats = sel.filter((x) => KATS.some((k) => k[0] == x));
+  const attrs = sel.filter((x) => !KATS.some((k) => k[0] == x));
   const list = D.species.filter((s) => {
     if (s.k == "houby") return false;
     const gl = growLabel(s.k);
-    const okF =
-      f == "vse" ||
-      s.kat == f ||
-      (f == "tcm" && TCM.has(s.k)) ||
-      (f == "doma" && doma.includes(s.k)) ||
-      (f == "cr" && s.cr) ||
-      (f == "pest" && (gl == D.grow["E"] || gl == D.grow["M"]));
-    return okF && (!q || norm(s.cz + " " + s.lat + " " + (s.ln || []).join(" ")).includes(q));
+    const okK = !kats.length || kats.includes(s.kat);
+    const okA = attrs.every(
+      (a) =>
+        (a == "tcm" && TCM.has(s.k)) ||
+        (a == "ayur" && AYUR.has(s.k)) ||
+        (a == "doma" && doma.includes(s.k)) ||
+        (a == "fav" && favs.includes(s.k)) ||
+        (a == "cr" && s.cr) ||
+        (a == "pest" && (gl == D.grow["E"] || gl == D.grow["M"])),
+    );
+    return (
+      okK && okA && (!q || norm(s.cz + " " + s.lat + " " + (s.ln || []).join(" ")).includes(q))
+    );
   });
   // Without a search: the best-backed first.
   return q ? list : [...list].sort((a, b) => evidenceWeight(b.k) - evidenceWeight(a.k));
 }
 
 export function Atlas() {
-  const { ui, setUI, doma, prof } = useApp();
-  const [open, setOpen] = useState(false);
-  const f = ui.af;
+  const { ui, setUI, doma, prof, favs } = useApp();
+  // returning from a detail of a herb beyond the first page: keep the list expanded
+  const [open, setOpen] = useState(() => {
+    if (typeof window == "undefined") return false;
+    const k = backTarget(window.location.pathname);
+    return !!k && atlasList(ui.af, ui.as, doma, favs).findIndex((s) => s.k == k) >= ATLAS_FIRST;
+  });
+  const sel = filtersOf(ui.af);
   const q = norm(ui.as);
-  const sorted = atlasList(f, ui.as, doma);
+  const sorted = atlasList(ui.af, ui.as, doma, favs);
+  const toggle = (k: string) =>
+    setUI({ af: (sel.includes(k) ? sel.filter((x) => x != k) : [...sel, k]).join(",") || "vse" });
   const shown = q || open ? sorted : sorted.slice(0, ATLAS_FIRST);
+  const moreOn = MORE_F.filter((x) => sel.includes(x[0])).length;
+  const [moreOpen, setMoreOpen] = useState(moreOn > 0);
   return (
     <>
       <section className="box">
         <h2>Atlas bylin a hub</h2>
         <div className="ask">
-          <XField value={ui.as} onClear={() => setUI({ as: "" })}>
+          <XField value={ui.as} onClear={() => setUI({ as: "" })} onSearch={() => {}}>
             <input
               value={ui.as}
               onChange={(e) => setUI({ as: e.target.value })}
@@ -67,22 +98,61 @@ export function Atlas() {
           </XField>
         </div>
         <div className="chips">
-          {[["doma", "✓ Mám doma"] as [string, string], ...FILTERS].map((x) => (
+          {MAIN_F.map((x) => (
             <button
               key={x[0]}
               type="button"
               className="chip"
-              aria-pressed={f == x[0]}
-              onClick={() => setUI({ af: x[0] })}
+              aria-pressed={sel.includes(x[0])}
+              onClick={() => toggle(x[0])}
             >
               {x[1]}
             </button>
           ))}
+          <button
+            type="button"
+            className="chip more-chip"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((o) => !o)}
+          >
+            Další filtry{moreOn ? ` (${moreOn})` : ""}{" "}
+            <span aria-hidden="true">{moreOpen ? "▴" : "▾"}</span>
+          </button>
+          {sel.length ? (
+            <button
+              type="button"
+              className="chip sm clear-sel"
+              onClick={() => setUI({ af: "vse" })}
+            >
+              ✕ Zrušit výběr
+            </button>
+          ) : null}
         </div>
-        {f == "tcm" ? (
+        {moreOpen ? (
+          <div className="chips more-f">
+            {MORE_F.map((x) => (
+              <button
+                key={x[0]}
+                type="button"
+                className="chip sm"
+                aria-pressed={sel.includes(x[0])}
+                onClick={() => toggle(x[0])}
+              >
+                {x[1]}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {sel.includes("tcm") ? (
           <p className="note">
             Byliny a houby tradiční čínské medicíny. U každé ukazujeme, co z tradičního použití
             podporují studie.
+          </p>
+        ) : null}
+        {sel.includes("ayur") ? (
+          <p className="note">
+            Byliny tradiční indické medicíny (ajurvédy). Tradiční použití není důkaz účinku – u
+            každé ukazujeme, co z něj podporují studie.
           </p>
         ) : null}
         <p className="note">{sorted.length} druhů</p>
@@ -105,7 +175,7 @@ export function Atlas() {
                   {r ? (
                     <span
                       className={`tile-risk sev-${r.sev}`}
-                      title={r.why ? `Pozor: ${r.why}` : "Pozor podle vašeho profilu"}
+                      title={r.why ? `Pozor: ${r.why}` : "Pozor podle Moje zdraví"}
                     >
                       ⚠️
                     </span>
@@ -122,7 +192,7 @@ export function Atlas() {
                     </div>
                   </div>
                 </SpeciesLink>
-                <MineButtons k={s.k} sm />
+                <MineRow k={s.k} sm />
               </div>
             );
           })}
@@ -143,7 +213,7 @@ export function Atlas() {
           </button>
         </div>
       ) : null}
-      {f == "vse" && !q ? <AtlasExtras /> : null}
+      {!sel.length && !q ? <AtlasExtras /> : null}
     </>
   );
 }

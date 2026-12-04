@@ -30,7 +30,7 @@ const fmtCas = (d: Date) =>
 
 /** "Zeptejte se lékárníka" – TEST VERSION: stays in this browser, nothing is sent or charged. */
 export function Lekarnik() {
-  const { prof, meds: medKeys, medsOther, doma } = useApp();
+  const { prof, meds: medKeys, medsOther, doma, account } = useApp();
   const [list, setList] = useLocal<Dotaz[]>(KEY_LEKARNIK, []);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -95,6 +95,21 @@ export function Lekarnik() {
             Položit otázku
           </button>
         </div>
+      ) : !account ? (
+        <div className="alert">
+          <p>
+            Abychom vám mohli odpověď poslat, přihlaste se. Vaše léky a nemoci se po přihlášení
+            přenesou do účtu.
+          </p>
+          <div className="row-btns">
+            <Link to="/auth" className="btn">
+              Přihlásit se
+            </Link>
+            <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
+              Zrušit
+            </button>
+          </div>
+        </div>
       ) : null}
       <div className="lek-sum">
         {medNames.length || flags.length || pot.length || home.length ? (
@@ -120,17 +135,17 @@ export function Lekarnik() {
               </p>
             ) : null}
             <Link to="/interakce" className="note">
-              Upravit v Moje léky ›
+              Upravit v Moje zdraví ›
             </Link>
           </>
         ) : (
           <p className="note">
-            <Link to="/interakce">Vyplňte léky a nemoci v Moje léky</Link> – lékárník vám odpoví
+            <Link to="/interakce">Vyplňte léky a nemoci v Moje zdraví</Link> – lékárník vám odpoví
             přesněji.
           </p>
         )}
       </div>
-      {!open ? null : (
+      {!open || !account ? null : (
         <form
           onSubmit={(e) => {
             e.preventDefault();

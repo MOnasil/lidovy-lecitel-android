@@ -173,8 +173,8 @@ function OccMap({ k }: { k: string }) {
 
 /** "‹ previous | next ›" between species, in the Atlas order (with its current filter and search). */
 function PrevNext({ k }: { k: string }) {
-  const { ui, doma } = useApp();
-  let list = atlasList(ui.af, ui.as, doma);
+  const { ui, doma, favs } = useApp();
+  let list = atlasList(ui.af, ui.as, doma, favs);
   if (!list.some((s) => s.k == k)) list = atlasList("vse", "", doma);
   const i = list.findIndex((s) => s.k == k);
   if (i < 0 || list.length < 2) return null;
@@ -296,7 +296,7 @@ export function Druh({ k }: { k: string }) {
                       : "Možný střet s vašimi léky"
                     : risk1.sev == "r"
                       ? "Pro vás nevhodné"
-                      : "Opatrně podle vašeho profilu"}
+                      : "Opatrně podle Moje zdraví"}
                 </b>
                 {risk1.why ? ` (${risk1.why})` : ""} – {toPozor}.
               </div>

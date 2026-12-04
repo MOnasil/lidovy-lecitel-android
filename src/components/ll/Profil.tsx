@@ -1,3 +1,4 @@
+import { Instalace } from "./Instalace";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { CONDS, D, FLAGS, SP, fmt, norm } from "@/lib/ll/data";
@@ -12,15 +13,21 @@ import {
   shrinkPhoto,
   uploadOwnAvatar,
 } from "@/lib/ll/avatars";
-import { potizeOf, recommendFor } from "@/lib/ll/doporuceni";
+import { potizeOf, recommendFor, usesOf } from "@/lib/ll/doporuceni";
+import { riskOf } from "@/lib/ll/risks";
+import { SUPP } from "@/lib/ll/supps";
 import { MED } from "@/lib/ll/meds";
 import { isApp } from "@/lib/ll/platform";
 import { nameTerm } from "@/lib/ll/display";
 import { useApp } from "@/lib/ll/store";
-import { Pill, SpeciesLink } from "./common";
+import { MineRow, Pill, SpeciesLink } from "./common";
 import { formsLabel } from "./MojeVysadba";
 import { photo } from "@/lib/ll/photos";
 import { Welcome } from "./Welcome";
+import { MojeUdaje, SouhlasZdravi } from "./MojeUdaje";
+import { setPendingAnchor } from "@/lib/ll/jump";
+import { useLocal } from "@/lib/ll/local";
+import { KEY_FONT, applyFont, type FontSize } from "@/lib/ll/a11y";
 
 /** Avatar picker: own photo first (to the account where uploads exist, else on this device), then six painted pictures. */
 export function AvatarPicker({ value, onPick }: { value: string; onPick: (a: string) => void }) {
@@ -149,15 +156,18 @@ function ProfilHead() {
           </p>
         </div>
       </div>
-      <div className="theme-seg" role="group" aria-label="Vzhled">
-        <span className="theme-lbl">Vzhled:</span>
-        <button type="button" aria-pressed={theme != "dark"} onClick={() => setTheme("light")}>
-          ☀️ Světlý
-        </button>
-        <button type="button" aria-pressed={theme == "dark"} onClick={() => setTheme("dark")}>
-          🌙 Tmavý
-        </button>
+      <div className="look-row">
+        <div className="theme-seg" role="group" aria-label="Vzhled">
+          <button type="button" aria-pressed={theme != "dark"} onClick={() => setTheme("light")}>
+            ☀️ Světlý
+          </button>
+          <button type="button" aria-pressed={theme == "dark"} onClick={() => setTheme("dark")}>
+            🌙 Tmavý
+          </button>
+        </div>
+        <Pohodli />
       </div>
+      <Instalace />
       {pick ? (
         <AvatarPicker
           value={avatar}
@@ -178,8 +188,8 @@ function ProfilHead() {
             Odhlásit se
           </button>
         ) : (
-          <Link to="/auth" className="btn">
-            Přihlásit se nebo vytvořit účet
+          <Link to="/auth" className="btn ghost sm">
+            Přihlásit se (záloha profilu)
           </Link>
         )}
       </div>
@@ -205,56 +215,137 @@ export function nameOnly(q: string): { herb: string; name: string; latky: string
   return out.slice(0, 5);
 }
 
-/** One search for illnesses, complaints, allergies and medicines; chosen items as removable chips. */
-/** Read-only overview of the profile; editing lives in "Moje léky" and "Moje zahrádka". */
-function ProfilPrehled() {
-  const { prof, meds, medsOther, doma } = useApp();
-  const herb = (k: string) => SP[k]!.cz.split(" (")[0]!;
-  const uz = [
-    ...meds.map((k) => MED[k]?.n.split(" (")[0]).filter((x): x is string => !!x),
-    ...ownMeds(medsOther),
-    ...[...prof].filter((f) => f.startsWith("uz:") && SP[f.slice(3)]).map((f) => herb(f.slice(3))),
+/** Larger text, under the light/dark switch. */
+function Pohodli() {
+  const [fs, setFs] = useLocal<FontSize>(KEY_FONT, "n");
+  const opts: [FontSize, string, string][] = [
+    ["n", "A", "Běžné písmo"],
+    ["l", "A+", "Větší písmo"],
+    ["xl", "A++", "Největší písmo"],
   ];
-  const conds = [...FLAGS.map(([k, n]) => ({ k, n })), ...CONDS.map((c) => ({ k: c.k, n: c.n }))]
-    .filter((c) => c.k != "leky" && prof.has(c.k))
-    .map((c) => (c.n.length > 48 ? c.n.slice(0, 46) + "…" : c.n));
-  const pot = potizeOf(prof).map((p) => p.n);
-  const home = [
-    ...[...prof]
-      .filter((f) => f.startsWith("dm:") && MED[f.slice(3)])
-      .map((f) => MED[f.slice(3)]!.n.split(" (")[0]!),
-    ...[...prof].filter((f) => f.startsWith("dmo:")).map((f) => f.slice(4)),
-    ...doma.filter((k) => SP[k]).map(herb),
-  ];
-  const row = (h: string, items: string[], to: "/interakce" | "/", where: string) => (
-    <p>
-      <span className="pchips-h">{h}</span>
-      {items.length ? (
-        items.map((n) => (
-          <span key={n} className="chip sm static">
-            {n}
-          </span>
-        ))
-      ) : (
-        <span className="note">Zatím nic.</span>
-      )}
-      <Link to={to} className="chip sm ghost-chip">
-        {items.length ? "Upravit" : "Vyplnit"} v {where} ›
-      </Link>
-    </p>
+  return (
+    <div className="pohodli">
+      <div className="theme-seg" role="group" aria-label="Velikost písma">
+        {opts.map(([k, l, t]) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={fs == k}
+            aria-label={t}
+            title={t}
+            onClick={() => (setFs(k), applyFont(k))}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+    </div>
   );
+}
+
+/** Read-only overview of what the user filled in; all entry lives in "Moje zdraví". */
+function ProfilPrehled() {
+  const { prof, meds, medsOther, doma, favs } = useApp();
+  const pre = (p: string) => [...prof].filter((f) => f.startsWith(p)).length;
+  const conds = [...FLAGS.map(([k]) => k), ...CONDS.map((c) => c.k)].filter(
+    (k) => k != "leky" && prof.has(k),
+  ).length;
+  const tiles: [string, string, number, string][] = [
+    [
+      "💊",
+      "Léky, nemoci, doplňky",
+      meds.length + ownMeds(medsOther).length + pre("ds:") + pre("uz:") + conds,
+      "leky-nemoci",
+    ],
+    [
+      "🏠",
+      "Léky a byliny, co mám doma",
+      pre("dm:") + pre("dmo:") + pre("dsd:") + doma.filter((k) => SP[k]).length,
+      "doma",
+    ],
+    ["❤️", "Oblíbené", favs.filter((k) => SP[k]).length, "oblibene"],
+  ];
   return (
     <section className="box">
-      <h2>Moje léky a byliny</h2>
-      <p className="note">
-        Podle toho označíme byliny, které pro vás nejsou vhodné, a doporučíme byliny na vaše potíže.
-      </p>
-      <div className="pchips">
-        {row("💊 Pravidelně používám", uz, "/interakce", "Moje léky")}
-        {row("🩺 Nemoci a stavy", conds, "/interakce", "Moje léky")}
-        {row("🏠 Mám doma", home, "/interakce", "Moje léky")}
-        {row("😣 Co mě trápí", pot, "/", "Co mě trápí")}
+      <h2>Moje zdraví – přehled</h2>
+      <div className="prof-tiles">
+        {tiles.map(([ic, n, c, id]) => (
+          <Link key={n} to="/interakce" className="prof-tile" onClick={() => setPendingAnchor(id)}>
+            <span aria-hidden="true">{ic}</span>
+            <b>{c}</b>
+            <small>{n}</small>
+          </Link>
+        ))}
       </div>
+      <p className="row-btns">
+        <Link to="/interakce" className="btn sm">
+          Upravit v Moje zdraví ›
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+/** One favourite herb: what it is for (profile complaints first, else top 3) and any clash. */
+function FavRow({ k }: { k: string }) {
+  const { prof } = useApp();
+  const [all, setAll] = useState(false);
+  const uses = usesOf(k, prof);
+  const mine = uses.filter((u) => u.mine);
+  const first = mine.length ? mine : uses.slice(0, 3);
+  const rest = uses.filter((u) => !first.includes(u));
+  const r = riskOf(k, prof);
+  return (
+    <div className="fav-row">
+      <div className="fav-row-h">
+        <SpeciesLink k={k} className="fav-name">
+          {photo(k) ? <img src={photo(k)!} alt="" width={44} height={44} loading="lazy" /> : null}
+          <span className="rec-row-t">
+            <b>{SP[k]!.cz.split(" (")[0]}</b>
+            <small className="lat">{SP[k]!.lat}</small>
+          </span>
+        </SpeciesLink>
+        <MineRow k={k} sm />
+      </div>
+      {r ? (
+        <p className={`alert ${r.sev == "r" ? "crit" : "ix-warn"}`}>
+          {r.sev == "r" ? "🔴" : "🟡"} {r.why ? <b>{r.why}: </b> : null}
+          {r.t}
+        </p>
+      ) : null}
+      {uses.length ? (
+        <ul className="fav-uses">
+          {(all ? [...first, ...rest] : first).map((u) => (
+            <li key={u.n}>
+              {u.mine ? "✓ " : ""}
+              {u.n} <Pill g={u.g} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="note">Zatím bez studií na lidech.</p>
+      )}
+      {rest.length ? (
+        <button type="button" className="linkish" onClick={() => setAll(!all)}>
+          {all ? "Méně" : `Na co dalšího (${rest.length}) ▾`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** "Oblíbené" in Moje zdraví. */
+export function Oblibene() {
+  const { favs } = useApp();
+  const list = favs.filter((k) => SP[k]);
+  return (
+    <section className="box" id="oblibene">
+      <h2>Oblíbené</h2>
+      {list.length ? (
+        list.map((k) => <FavRow key={k} k={k} />)
+      ) : (
+        <p className="note">Zatím nic. Bylinu přidáte srdíčkem u jejího názvu.</p>
+      )}
     </section>
   );
 }
@@ -270,7 +361,7 @@ function ProfilLinks() {
       <b>
         {n} {n == 1 ? "možný střet" : n < 5 ? "možné střety" : "možných střetů"}
       </b>{" "}
-      s bylinami podle vašeho profilu <span aria-hidden="true">›</span>
+      s bylinami podle Moje zdraví <span aria-hidden="true">›</span>
     </Link>
   );
 }
@@ -296,7 +387,7 @@ function ResetBox() {
         <div className="alert crit" role="alertdialog" aria-label="Potvrzení vymazání">
           <p>
             <b>Opravdu vymazat všechna vaše data?</b> Smažou se nemoci, alergie, léky, uložené
-            potíže, seznam Mám doma a Zahrádka. Přihlášení, jméno, profilový obrázek a vzhled
+            potíže, oblíbené a seznam Mám doma. Přihlášení, jméno, profilový obrázek a vzhled
             zůstanou. Nejde to vrátit.
           </p>
           <div className="row-btns">
@@ -330,14 +421,16 @@ function Doporuceni() {
     <section className="box">
       <h2>💡 Doporučení pro vás</h2>
       <p className="note">
-        Na vaše potíže studie naznačují přínos těchto bylin a hub. Vynechali jsme ty, které podle
-        profilu nejsou vhodné.
+        Na vaše potíže studie naznačují přínos těchto bylin a hub. Vynechali jsme ty, které pro vás
+        nejsou vhodné.
       </p>
       {recs.length ? (
         <div className="rec-list">
           {recs.map((r) => (
             <SpeciesLink key={r.k} k={r.k} className="rec-row">
-              {photo(r.k) ? <img src={photo(r.k)!} alt="" width={44} height={44} /> : null}
+              {photo(r.k) ? (
+                <img src={photo(r.k)!} alt="" width={44} height={44} loading="lazy" />
+              ) : null}
               <span className="rec-row-t">
                 <b>{SP[r.k]!.cz.split(" (")[0]}</b>
                 <small>
@@ -364,17 +457,24 @@ export function Profil() {
   return (
     <>
       <ProfilHead />
+      <SouhlasZdravi />
       <ProfilPrehled />
       <ProfilLinks />
       <Doporuceni />
       <ResetBox />
-      <section className="box">
+      <MojeUdaje />
+      <section className="box" id="o-aplikaci">
         <h3>O aplikaci</h3>
         <p>
-          Aplikace zná {D.stats.druhu} bylin a léčivých hub, rozezná {D.nem.length} konkrétních
-          nemocí a příznaků a vychází z rozboru {fmt(D.stats.clanku)} volně dostupných vědeckých
-          článků. Zobrazuje jen to, co studie naznačují, a to, co se tradičně používá – nic z toho
-          není lékařské doporučení.
+          Aplikace zná {D.species.length} bylin a léčivých hub, rozezná {D.nem.length} konkrétních
+          nemocí a příznaků a vychází z rozboru {fmt(D.stats.clanku)} vědeckých článků. Zobrazuje
+          jen to, co studie naznačují, a to, co se tradičně používá – nic z toho není lékařské
+          doporučení.
+        </p>
+        <p className="note">
+          Texty vznikly rozborem vědeckých článků (většinou jen abstraktů) a zatím je nezkontroloval
+          farmaceut ani lékař. Při potížích, které trvají nebo se zhoršují, jděte k lékaři.
+          Užíváte-li léky, poraďte se před užitím bylin s lékárníkem.
         </p>
         <p className="row-btns">
           <button type="button" className="linkish" onClick={showIntroAgain}>

@@ -64,3 +64,22 @@ export function recommendFor(prof: ReadonlySet<string>, doma: readonly string[],
       b.for.length - a.for.length || GRANK[a.g] - GRANK[b.g] || Number(b.home) - Number(a.home),
   );
 }
+
+/**
+ * What one herb is for: complaints from the profile it helps with first (`mine`), then its other
+ * uses backed by human studies, strongest first.
+ */
+export function usesOf(
+  k: string,
+  prof: ReadonlySet<string>,
+): { n: string; g: Grade; mine: boolean }[] {
+  const mine = potizeOf(prof)
+    .map((p) => ({ n: p.n, g: gradeFor(k, p.id), mine: true }))
+    .filter((x): x is { n: string; g: Grade; mine: boolean } => isHumanGrade(x.g));
+  const rest = D.topics
+    .map((t) => ({ n: t.n, g: grade(k, t.k), s: score(k, t.k), mine: false }))
+    .filter((x) => isHumanGrade(x.g) && !mine.some((m) => m.n == x.n))
+    .sort((a, b) => GRANK[a.g!] - GRANK[b.g!] || b.s - a.s)
+    .map(({ n, g, mine }) => ({ n, g: g!, mine }));
+  return [...mine, ...rest];
+}

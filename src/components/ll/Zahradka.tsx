@@ -94,7 +94,7 @@ function BylinaDoPlanu({ onPick }: { onPick: (k: string) => void }) {
   return (
     <div>
       <div className="ask compact">
-        <XField value={q} onClear={() => (setQ(""), setMsg(null))}>
+        <XField value={q} onClear={() => (setQ(""), setMsg(null))} onSearch={() => {}}>
           <input
             value={q}
             onChange={(e) => (setQ(e.target.value), setMsg(null))}
@@ -174,7 +174,7 @@ export function Zahradka() {
           search();
         }}
       >
-        <XField value={q} onClear={() => (setQ(""), setMiss(false))}>
+        <XField value={q} onClear={() => (setQ(""), setMiss(false))} onSearch={search}>
           <input
             value={q}
             onChange={(e) => (setQ(e.target.value), setMiss(false))}
@@ -182,9 +182,6 @@ export function Zahradka() {
             aria-label="Co vás trápí"
           />
         </XField>
-        <button type="submit" className="btn">
-          Hledat
-        </button>
       </form>
       {miss ? (
         <p className="note">Tomu jsem neporozuměl, zkuste to jinak nebo vyberte níže.</p>

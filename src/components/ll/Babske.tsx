@@ -31,14 +31,26 @@ const IX_NOTE =
 /** Extra absorption rules; `rel` moves a rule up (with a badge) for users it concerns. */
 const ABS_RULES: { t: string; d: string; rel?: string[] }[] = [
   {
+    rel: ["ds:zelezo", "dsd:zelezo", "anemie"],
     t: "Železo s vitaminem C, bez čaje a mléka",
     d: "Vitamin C (i z ovoce a zeleniny) vstřebání železa zlepšuje, čaj, káva a mléko ho snižují. Železo berte nalačno nebo s ovocem a čaj pijte aspoň hodinu od něj.",
   },
   {
+    rel: [
+      "ds:vit_d",
+      "ds:vit_e",
+      "ds:vit_k2",
+      "ds:vit_a",
+      "dsd:vit_d",
+      "dsd:vit_e",
+      "dsd:vit_k2",
+      "dsd:vit_a",
+    ],
     t: "Vitaminy D, E, K a A s jídlem",
     d: "Rozpouštějí se v tucích, proto se lépe vstřebají s jídlem, které obsahuje tuk (například k obědu).",
   },
   {
+    rel: ["ds:horcik", "dsd:horcik", "krece"],
     t: "Hořčík: záleží na formě",
     d: "Studie naznačují, že citrát a další organické formy hořčíku se vstřebávají lépe než oxid hořečnatý.",
   },
@@ -50,27 +62,27 @@ const ABS_RULES: { t: string; d: string; rel?: string[] }[] = [
   {
     t: "Vláknina a léky s odstupem",
     d: "Psyllium, lněné semínko a jiná vláknina mohou zpomalit vstřebání léků. Užívejte je aspoň 2 hodiny od léků.",
-    rel: ["leky"],
+    rel: ["leky", "uz:plantago_ovata", "uz:linum_usitatissimum"],
   },
 ];
 
+/** Absorption tips only for what the user takes or keeps at home; hidden when nothing applies. */
 function AbsGeneral() {
-  const { prof, doma } = useApp();
-  const mine = doma.filter((k) => SP[k] && ABSORB[k]);
-  const rules = [
-    ...ABS_RULES.slice(0, 1).map((r) => ({ ...r, mine: false })),
-    ...D.absg.map((g) => ({ t: g[0], d: g[1], mine: false })),
-    ...ABS_RULES.slice(1).map((r) => ({ t: r.t, d: r.d, mine: !!r.rel && relevant(r.rel, prof) })),
-  ];
-  const sorted = [...rules.filter((r) => r.mine), ...rules.filter((r) => !r.mine)];
+  const { prof, doma, meds, medsOther } = useApp();
+  const uz = [...prof].filter((f) => f.startsWith("uz:")).map((f) => f.slice(3));
+  const mine = [...new Set([...uz, ...doma])].filter((k) => SP[k] && ABSORB[k]);
+  const anyMed = meds.length > 0 || !!medsOther.trim();
+  const rules = ABS_RULES.filter(
+    (r) => !!r.rel && (relevant(r.rel, prof) || (r.rel.includes("leky") && anyMed)),
+  );
+  if (!mine.length && !rules.length) return null;
   return (
     <section className="box">
       <h2>Jak zlepšit vstřebávání</h2>
-      <p className="note">Obecná pravidla podle studií vstřebatelnosti.</p>
-      <ProfHint />
+      <p className="note">Tipy podle studií pro léky, doplňky a byliny, které používáte.</p>
       {mine.length ? (
         <div className="use mine">
-          <b>Vaše byliny</b> <MineBadge />
+          <b>Vaše byliny</b>
           <ul className="ix-list">
             {mine.map((k) => {
               const a = ABSORB[k]!;
@@ -85,15 +97,12 @@ function AbsGeneral() {
           </ul>
         </div>
       ) : null}
-      <FirstFour
-        items={sorted}
-        render={(g) => (
-          <div key={g.t} className={`use${g.mine ? " mine" : ""}`}>
-            <b>{g.t}</b> {g.mine ? <MineBadge /> : null}
-            <p className="mt-1">{g.d}</p>
-          </div>
-        )}
-      />
+      {rules.map((g) => (
+        <div key={g.t} className="use mine">
+          <b>{g.t}</b>
+          <p className="mt-1">{g.d}</p>
+        </div>
+      ))}
     </section>
   );
 }
@@ -112,8 +121,8 @@ function ProfHint() {
   if (profFilled(prof)) return null;
   return (
     <p className="note">
-      Nahoře jsou nejčastější případy. <Link to="/profil">Vyplňte v profilu</Link> své léky a nemoci
-      a to, co se vás týká, se seřadí nahoru.
+      Nahoře jsou nejčastější případy. <Link to="/interakce">Vyplňte v Moje zdraví</Link> své léky a
+      nemoci a to, co se vás týká, se seřadí nahoru.
     </p>
   );
 }
@@ -124,9 +133,25 @@ const IX_FIRST = 8;
 function Interakce() {
   const { prof } = useApp();
   const [more, setMore] = useState(false);
+  const [q, setQ] = useState("");
   const studies = useMemo(() => guideStudies(), []);
   const ordered = orderedGuide(prof);
-  const groups = more ? ordered : ordered.slice(0, IX_FIRST);
+  const nq = norm(q.trim());
+  // search: keep groups whose title/example or any rule (incl. herb names) matches; matching groups open
+  const ruleHit = (g: (typeof ordered)[number]["g"]) =>
+    g.rules.filter((r) =>
+      norm([r.co, r.proc, ...(r.sp ?? []).map((k) => SP[k]?.cz ?? "")].join(" ")).includes(nq),
+    );
+  const found = nq
+    ? ordered
+        .map((o) => {
+          const head = norm(`${o.g.title} ${o.g.ex ?? ""}`).includes(nq);
+          return { ...o, rules: head ? o.g.rules : ruleHit(o.g) };
+        })
+        .filter((o) => o.rules.length)
+    : null;
+  const groups =
+    found ?? (more ? ordered : ordered.slice(0, IX_FIRST)).map((o) => ({ ...o, rules: o.g.rules }));
   const rest = GUIDE_REST.map((r) => ({
     ...r,
     it: studies["rest:" + r.g] ?? [],
@@ -136,15 +161,27 @@ function Interakce() {
     .sort((a, b) => Number(b.mine) - Number(a.mine));
   return (
     <section className="box" id="interakce">
-      <h2>Co nekombinovat – léky, doplňky, byliny a jídlo</h2>
-      <p className="note">{IX_NOTE}</p>
+      <h2>Co nekombinovat</h2>
+      <input
+        className="input ix-search"
+        type="search"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Hledat lék, bylinu nebo jídlo…"
+        aria-label="Hledat v Co nekombinovat"
+      />
       <ProfHint />
-      {groups.map(({ g, mine }) => {
+      {found && !found.length ? <p className="note">Nic nenalezeno.</p> : null}
+      {groups.map(({ g, mine, rules }) => {
         const st = studies[g.k] ?? [];
         const food = g.k == "jidlo" ? D.food : [];
         const sev = mine ? groupSev(g) : null;
         return (
-          <details key={g.k} className={`dtx ixg${mine ? " mine" : ""}${sev ? " sev-" + sev : ""}`}>
+          <details
+            key={g.k + (nq ? ":q" : "")}
+            open={nq ? true : undefined}
+            className={`dtx ixg${mine ? " mine" : ""}${sev ? " sev-" + sev : ""}`}
+          >
             <summary>
               <span aria-hidden="true">{g.icon}</span> <b>{g.title}</b>{" "}
               {mine ? (
@@ -156,7 +193,7 @@ function Interakce() {
             </summary>
             {g.note ? <p className="note">{g.note}</p> : null}
             <ul className="ix-list">
-              {g.rules.map((r) => {
+              {rules.map((r) => {
                 const t = RULE_T[r.t];
                 const sp = (r.sp ?? []).filter((k) => SP[k]);
                 return (
@@ -177,7 +214,7 @@ function Interakce() {
                   </li>
                 );
               })}
-              {food.map((f) => (
+              {(nq ? food.filter((f) => norm(f.join(" ")).includes(nq)) : food).map((f) => (
                 <li key={f[0]}>
                   <b className="ix-p">
                     {f[0]} × {f[1]}
@@ -195,7 +232,7 @@ function Interakce() {
           </details>
         );
       })}
-      {!more ? (
+      {!more && !nq ? (
         <div className="more-row">
           <button type="button" className="btn ghost" onClick={() => setMore(true)}>
             Zobrazit další ({ordered.length - IX_FIRST + rest.length})
@@ -203,7 +240,7 @@ function Interakce() {
         </div>
       ) : null}
       {more && rest.length ? <h3 className="mt-4">Další studie podle témat</h3> : null}
-      {(more ? rest : []).map((r) => (
+      {(more && !nq ? rest : []).map((r) => (
         <details key={r.g} className={`dtx${r.mine ? " mine" : ""}`}>
           <summary>
             {r.g} <span className="note">({r.it.length})</span> {r.mine ? <MineBadge /> : null}
@@ -211,6 +248,10 @@ function Interakce() {
           <IxList items={r.it} showSp />
         </details>
       ))}
+      <p className="note mt-3">
+        Léky, doplňky, byliny a jídlo, které se mohou navzájem ovlivňovat.
+      </p>
+      <p className="note">{IX_NOTE}</p>
       <p className="ix-legend">
         {Object.values(IX_T).map((t) => (
           <span key={t[1]} className={`ix-badge ${t[1]}`}>
@@ -236,6 +277,9 @@ const DETOX_ORDER = [
   "těžké kovy",
 ];
 const DETOX_REL: Record<string, string[]> = {
+  "alkohol a kocovina": ["kocovina"],
+  Kocovina: ["kocovina"],
+  "vitaminy a minerály": ["ds:vit_c", "ds:vit_d", "ds:vit_b", "ds:zinek", "ds:selen", "ds:horcik"],
   "ledviny a pitný režim": ["ledviny"],
   "jaterní enzymy": ["jatra"],
   "glutathion a NAC": ["jatra"],
@@ -282,15 +326,16 @@ function Detox() {
         Number(mineOf(key(y))) - Number(mineOf(key(x))) ||
         rank(order, key(x)) - rank(order, key(y)),
     );
-  const general = byMine(D.detoxg, (g) => g[0], DETOXG_ORDER);
-  const G = byMine(D.detox, (g) => g.g, DETOX_ORDER);
+  // only topics that concern the user's medicines, conditions and supplements
+  const general = byMine(D.detoxg, (g) => g[0], DETOXG_ORDER).filter((g) => mineOf(g[0]));
+  const G = byMine(D.detox, (g) => g.g, DETOX_ORDER).filter((g) => mineOf(g.g));
+  if (!general.length && !G.length) return null;
   return (
     <section className="box" id="detox">
       <h2>Detoxikace organismu podle studií</h2>
       <p className="note">
         Co naznačují studie o vylučování škodlivin z těla – a co naopak nefunguje nebo škodí.
       </p>
-      <ProfHint />
       <FirstFour
         items={general}
         render={(g) => (
@@ -300,7 +345,7 @@ function Detox() {
           </div>
         )}
       />
-      <h3 className="mt-4">Jednotlivé studie</h3>
+      {G.length ? <h3 className="mt-4">Jednotlivé studie</h3> : null}
       <p className="note">✓ příznivý výsledek · ≈ smíšený · ✗ bez účinku · ! riziko</p>
       {G.map((g) => (
         <details key={g.g} className={`dtx${mineOf(g.g) ? " mine" : ""}`}>

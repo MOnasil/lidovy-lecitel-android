@@ -1,5 +1,6 @@
+import { StariHype, StariIntro } from "./Dlouhovekost";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   CONDS,
   D,
@@ -9,7 +10,6 @@ import {
   SP,
   TOP,
   TP,
-  U,
   best,
   bestOf,
   blocked,
@@ -21,19 +21,20 @@ import {
   norm,
   nscore,
   nstudies,
+  riskKeys,
   score,
   slug,
   warns,
 } from "@/lib/ll/data";
-import { understand } from "@/lib/ll/understand";
+import { suggest, understand } from "@/lib/ll/understand";
+import { commonness } from "@/lib/ll/bezne";
 import { MED } from "@/lib/ll/meds";
 import { ownMeds } from "./Profil";
 import { useApp, type UIState } from "@/lib/ll/store";
 import type { Grade, Species, Study } from "@/lib/ll/types";
 import {
   GeneralAlerts,
-  HowToUse,
-  MineButtons,
+  MineRow,
   PackedChips,
   Pill,
   SpeciesLink,
@@ -42,7 +43,6 @@ import {
   XField,
 } from "./common";
 import { setPendingAnchor } from "@/lib/ll/jump";
-import { FormIcons } from "./DruhHead";
 
 type Label = { id: string; n: string; g: (sp: string) => Grade | null };
 type Row = [string, Grade];
@@ -69,7 +69,6 @@ const COMMON_NEM = [
 ];
 
 const PF: [string, string][] = [
-  ["vse", "Vše"],
   ["bylina", "Byliny z ČR"],
   ["houba", "Houby"],
   ["exot", "Dovážené"],
@@ -83,7 +82,8 @@ function selLabels(ui: UIState): Label[] {
     ...ui.nem.map((k) => ({
       id: "n:" + k,
       n: NM[k]!.n,
-      g: (sp: string) => ngrade(sp, k) || grade(sp, NM[k]!.tp),
+      // only studies on this very complaint count – general herbs of the area are not "a fit"
+      g: (sp: string) => ngrade(sp, k),
     })),
     ...tps.map((k) => ({ id: "t:" + k, n: TP[k]!.n, g: (sp: string) => grade(sp, k) })),
   ];
@@ -130,7 +130,6 @@ function RecCard({
   const nav = useNavigate();
   const w = warns(sp, prof);
   const hit = w.filter((x) => x.hit);
-  const u = U(sp);
   const cls =
     (hit.length ? " no" : g == "C" ? " less" : g == "B" ? " gb" : " ga") +
     (feat ? " feat" : "") +
@@ -154,10 +153,8 @@ function RecCard({
         <div className="eyebrow">Nejsilnější doporučení</div>
       ) : null}
       <div className="top rec-top">
-        <Who s={s} picLink extra={<Pill g={g} />} />
-        <FormIcons s={s} onPick={(f) => open(f)} />
+        <Who s={s} picLink extra={<Pill g={g} />} side={<MineRow k={sp} sm />} />
       </div>
-      <MineButtons k={sp} sm />
       <FitChips sp={sp} labels={labels} />
       {hit.map((x, i) => (
         <WarnAlert key={i} w={x} />
@@ -167,7 +164,6 @@ function RecCard({
           <b>{g == "C" ? "Pokusy naznačují" : "Studie naznačují"}:</b> {b.s}
         </p>
       ) : null}
-      {u && !hit.length ? <HowToUse s={s} u={u} noForms /> : null}
       {hit.length
         ? null
         : w
@@ -175,11 +171,32 @@ function RecCard({
             .concat(w.filter((x) => x.f == "*").slice(0, 1))
             .map((x, i) => <WarnAlert key={i} w={x} />)}
       <div className="rec-actions">
-        <SpeciesLink k={sp} className="btn more-btn">
+        <SpeciesLink k={sp} className="btn ghost more-btn sm">
           Více o této {kat(s)[1]} →
         </SpeciesLink>
       </div>
     </article>
+  );
+}
+
+/** The rest of the recommendations behind "Zobrazit další (N)". */
+function MoreCards({ n, children }: { n: number; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <>
+      {children}
+      <div className="more-row">
+        <button type="button" className="chip sm" onClick={() => setOpen(false)}>
+          Skrýt další
+        </button>
+      </div>
+    </>
+  ) : (
+    <div className="more-row">
+      <button type="button" className="btn ghost" onClick={() => setOpen(true)}>
+        Zobrazit další ({n})
+      </button>
+    </div>
   );
 }
 
@@ -224,30 +241,25 @@ function ProfilStrip() {
   if (hidden) return null;
   return (
     <div className="prof-tip">
-      <span>
-        💡 Vyplňte si nemoci a léky, které užíváte. Pak u bylin upozorníme, které pro vás nejsou
-        vhodné nebo se nesnesou s vašimi léky.
-      </span>
-      <span className="row-btns">
-        <Link to="/interakce" className="btn sm">
-          Vyplnit
-        </Link>
-        <button
-          type="button"
-          className="x-btn"
-          aria-label="Skrýt upozornění"
-          onClick={() => {
-            setHidden(true);
-            try {
-              localStorage.setItem(KEY_HINT, "1");
-            } catch {
-              /* storage blocked */
-            }
-          }}
-        >
-          ✕
-        </button>
-      </span>
+      <span>💡 Přidejte své léky a ohlídáme střety s bylinami.</span>
+      <Link to="/interakce" className="btn sm">
+        Přidat
+      </Link>
+      <button
+        type="button"
+        className="x-btn"
+        aria-label="Skrýt upozornění"
+        onClick={() => {
+          setHidden(true);
+          try {
+            localStorage.setItem(KEY_HINT, "1");
+          } catch {
+            /* storage blocked */
+          }
+        }}
+      >
+        ✕
+      </button>
     </div>
   );
 }
@@ -257,8 +269,13 @@ export function Poradce() {
   const [draft, setDraft] = useState(ui.q);
   useEffect(() => setDraft(ui.q), [ui.q]);
 
+  const pools = ui.pf.split(",").filter((x) => x && x != "vse");
   const inPool = (s: Species) =>
-    ui.pf == "vse" || s.kat == ui.pf || (ui.pf == "houba" && s.k == "houby");
+    !pools.length || pools.includes(s.kat) || (pools.includes("houba") && s.k == "houby");
+  const togglePool = (k: string) =>
+    setUI({
+      pf: (pools.includes(k) ? pools.filter((x) => x != k) : [...pools, k]).join(",") || "vse",
+    });
   const labels = selLabels(ui);
 
   const card = (
@@ -290,6 +307,7 @@ export function Poradce() {
     rows: Row[],
     bfn: (sp: string) => Study | undefined,
     emptyMsg: string,
+    sc: (sp: string) => number,
   ): Item[] {
     const sure = rows.filter((r) => r[1] != "C");
     const less = rows.filter((r) => r[1] == "C");
@@ -303,19 +321,24 @@ export function Poradce() {
           <div className="box">
             <p>
               {emptyMsg}
-              {ui.pf != "vse" ? " (v právě zvolené skupině – zkuste nahoře přepnout na Vše)" : ""}
+              {pools.length ? " (v právě zvolené skupině – zkuste výběr skupin zrušit)" : ""}
             </p>
           </div>
         ),
       });
     else {
-      // strongest evidence first; within the same strength, herbs the user has at home go first
+      // strongest evidence first, then the number and quality of human studies; only with a
+      // similar amount of studies (same step on a log scale) does "Mám doma" or a common herb win
+      const step = (v: number) => Math.floor(Math.log2(1 + (v % 1000)) * 2);
       const sorted = ok
-        .map((r, i) => ({ r, i }))
+        .map((r, i) => ({ r, i, c: commonness(r[0]), v: sc(r[0]) }))
         .sort(
           (a, b) =>
             GRANK[a.r[1]] - GRANK[b.r[1]] ||
+            step(b.v) - step(a.v) ||
             Number(doma.includes(b.r[0])) - Number(doma.includes(a.r[0])) ||
+            b.c - a.c ||
+            b.v - a.v ||
             a.i - b.i,
         )
         .map((x) => x.r);
@@ -326,9 +349,23 @@ export function Poradce() {
         for (const r of sorted.slice(1, 6))
           out.push(card(prefix + "o" + r[0], r[0], r[1], bfn(r[0])));
       }
+      const rest = sorted.slice(6);
+      if (rest.length)
+        out.push({
+          key: prefix + "rest",
+          el: (
+            <MoreCards n={rest.length}>
+              {rest.map((r) => (
+                <Fragment key={r[0]}>
+                  {card(prefix + "r" + r[0], r[0], r[1], bfn(r[0])).el}
+                </Fragment>
+              ))}
+            </MoreCards>
+          ),
+        });
     }
     if (no.length) {
-      out.push({ key: prefix + "noh", el: <h3>Raději ne (podle vašeho profilu)</h3> });
+      out.push({ key: prefix + "noh", el: <h3>Raději ne (podle Moje zdraví)</h3> });
       for (const r of no.slice(0, 3)) out.push(card(prefix + "n" + r[0], r[0], r[1], bfn(r[0])));
     }
     if (less.length) {
@@ -378,23 +415,28 @@ export function Poradce() {
           </div>
         ),
       });
+    if (tk == "stari") head.push({ key: "tstari-i", el: <StariIntro /> });
     head.push({
       key: "t" + tk + "n",
       el: (
         <p className="note">
-          Na tento problém studie naznačují přínos těchto bylin a hub. Nahoře je ta, kterou
-          podporuje nejvíc studií s lidmi.
+          Na tento problém studie naznačují přínos těchto bylin a hub. Řadíme je podle síly důkazů a
+          počtu studií s lidmi; při podobném počtu dáme přednost tomu, co máte doma, a běžnějším
+          bylinám.
         </p>
       ),
     });
-    return head.concat(
+    const out = head.concat(
       listBlock(
         "t" + tk,
         rows,
         (sp) => best(sp, tk),
         "K této potíži zatím nemáme žádnou bylinu ani houbu testovanou na lidech. Podívejte se do Atlasu, co se používá tradičně.",
+        (sp) => score(sp, tk),
       ),
     );
+    if (tk == "stari") out.push({ key: "tstari-hype", el: <StariHype /> });
+    return out;
   }
 
   function nemBlock(nk: string): Item[] {
@@ -413,14 +455,12 @@ export function Poradce() {
       .map((s) => [s.k, grade(s.k, n.tp)] as const)
       .filter((r): r is Row => r[1] != null && r[1] != "C")
       .sort((a, b) => score(b[0], n.tp) - score(a[0], n.tp));
+    // no general advice – herbs straight away; "see a doctor" briefly under the herbs
     const cond: Item = {
       key: p + "cond",
       el: (
-        <div className="box cond">
-          <p>{n.tip}</p>
-          <div className="alert warn">
-            <b>K lékaři:</b> {n.doc}
-          </div>
+        <div className="alert warn doc-line">
+          <b>K lékaři:</b> {n.doc}
         </div>
       ),
     };
@@ -431,30 +471,59 @@ export function Poradce() {
         key: p + "intro",
         el: <p className="note">Tyto byliny a houby byly testovány přímo na tuto potíž.</p>,
       });
-      h = h.concat(listBlock(p, spec, (sp) => bestOf(nstudies(sp, nk)) || best(sp, n.tp), ""));
-    } else if (spec.length && !gen.length)
       h = h.concat(
         listBlock(
           p,
           spec,
-          (sp) => bestOf(nstudies(sp, nk)),
-          "Přímo na tuto potíž zatím nemáme studie s lidmi.",
+          (sp) => bestOf(nstudies(sp, nk)) || best(sp, n.tp),
+          "",
+          (sp) => nscore(sp, nk),
         ),
       );
-    if (gen.length) {
+    } else {
       h.push({
-        key: p + "genh",
+        key: p + "nospec",
         el: (
-          <h3>
-            {specSure.length
-              ? "Další možnosti z oblasti"
-              : "Přímo na tuto potíž zatím nemáme studie s lidmi. Z oblasti"}{" "}
-            „{TP[n.tp]!.n}“
-          </h3>
+          <div className="box">
+            <p>
+              <b>Přímo na tuto potíž zatím nemáme studie s lidmi.</b> Byliny níže jsou jen obecné
+              doporučení z příbuzné oblasti.
+            </p>
+          </div>
         ),
       });
-      for (const r of gen.slice(0, specSure.length ? 2 : 4))
-        h.push(card(p + "g" + r[0], r[0], r[1], best(r[0], n.tp)));
+      if (spec.length)
+        h = h.concat(
+          listBlock(
+            p,
+            spec,
+            (sp) => bestOf(nstudies(sp, nk)),
+            "",
+            (sp) => nscore(sp, nk),
+          ),
+        );
+    }
+    if (gen.length) {
+      const g = gen.slice(0, 6);
+      h.push({
+        key: p + "gen",
+        el: (
+          <details className="box gen-box">
+            <summary>
+              Obecně z oblasti „{TP[n.tp]!.n}“ ({g.length}) – netestováno přímo na tuto potíž
+            </summary>
+            <p className="note">
+              Tyto byliny mají studie na příbuzné potíže, ne přímo na „{n.n}“. Berte je jako obecné
+              doporučení.
+            </p>
+            {g.map((r) => (
+              <Fragment key={r[0]}>
+                {card(p + "g" + r[0], r[0], r[1], best(r[0], n.tp), false, "Obecné doporučení").el}
+              </Fragment>
+            ))}
+          </details>
+        ),
+      });
     }
     if (!spec.length && !gen.length)
       h.push({
@@ -465,15 +534,43 @@ export function Poradce() {
           </div>
         ),
       });
-    // general advice ("avoid triggers…") and "see a doctor" come after the herbs
     h.push(cond);
     return h;
   }
 
   /* ---------- interactions (same rules as the original app) ---------- */
+  const field = useRef<HTMLTextAreaElement>(null);
+  const relRef = useRef<HTMLDivElement>(null);
+  const [jump, setJump] = useState(0);
+  // after a search, scroll a little so "Trápí vás zároveň i tohle?" is in view
+  useEffect(() => {
+    if (!jump) return;
+    const t = window.setTimeout(() => {
+      const el = relRef.current ?? document.querySelector(".understood");
+      el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [jump]);
   const submit = () => {
+    setJump((j) => j + 1);
     const u = understand(draft);
     setUI({ q: draft, picked: u.t, nem: u.n, sub: null, less: false, allT: false });
+    // hide the phone keyboard so the recommended herbs are visible
+    field.current?.blur();
+  };
+  const sugg = draft.trim() && draft != ui.q ? suggest(draft) : [];
+  const pickSugg = (x: { kind: "n" | "t"; k: string; n: string }) => {
+    setJump((j) => j + 1);
+    setDraft(x.n);
+    setUI({
+      q: x.n,
+      picked: x.kind == "t" ? [x.k] : [],
+      nem: x.kind == "n" ? [x.k] : [],
+      sub: null,
+      less: false,
+      allT: false,
+    });
+    field.current?.blur();
   };
   const clickTopic = (t: string) =>
     setUI((s) => {
@@ -518,6 +615,7 @@ export function Poradce() {
           Popište potíže vlastními slovy (i víc najednou, klidně i název nemoci), nebo vyberte téma.
         </p>
       )}
+      <ProfilStrip />
       <form
         className={`ask${sel ? " compact" : ""}`}
         onSubmit={(e) => {
@@ -525,9 +623,11 @@ export function Poradce() {
           submit();
         }}
       >
-        <XField value={draft} wide onClear={() => setDraft("")}>
+        <XField value={draft} wide onClear={() => setDraft("")} onSearch={() => (submit(), true)}>
           <textarea
+            ref={field}
             rows={sel ? 1 : 2}
+            enterKeyHint="search"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -536,13 +636,28 @@ export function Poradce() {
                 submit();
               }
             }}
-            placeholder="Např. mám atopický ekzém a špatně spím, nebo: bolí mě v krku a kašlu"
+            placeholder="Např. bolí mě v krku a kašlu"
             aria-label="Popište, co vás trápí"
           />
         </XField>
-        <button className="btn">Vyhledat</button>
       </form>
-      <ProfilStrip />
+      {sugg.length ? (
+        <div className="sugg" role="listbox" aria-label="Návrhy potíží">
+          {sugg.map((x) => (
+            <button
+              key={x.kind + x.k}
+              type="button"
+              role="option"
+              aria-selected="false"
+              className="sugg-i"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pickSugg(x)}
+            >
+              <span aria-hidden="true">{x.kind == "n" ? "🩺" : "🌿"}</span> {x.n}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <PackedChips
         className={sel ? "chips" : "chips packed"}
         items={[
@@ -553,7 +668,10 @@ export function Poradce() {
                 type="button"
                 className="chip"
                 aria-pressed={ui.picked.includes(t.k)}
-                onClick={() => clickTopic(t.k)}
+                onClick={() => {
+                  if (!ui.picked.includes(t.k)) setJump((j) => j + 1);
+                  clickTopic(t.k);
+                }}
               >
                 {t.n}
               </button>
@@ -565,9 +683,10 @@ export function Poradce() {
               <button
                 type="button"
                 className="chip"
-                onClick={() =>
-                  setUI({ q: NM[k]!.n, picked: [], nem: [k], sub: null, less: false, allT: false })
-                }
+                onClick={() => {
+                  setJump((j) => j + 1);
+                  setUI({ q: NM[k]!.n, picked: [], nem: [k], sub: null, less: false, allT: false });
+                }}
               >
                 {NM[k]!.n}
               </button>
@@ -585,8 +704,8 @@ export function Poradce() {
         }
       />
       {related ? (
-        <div>
-          <p className="note mb-1.5">K tomu často patří. Trápí vás zároveň i tohle?</p>
+        <div ref={relRef} className="related-ask">
+          <p className="note mb-1.5">Trápí vás zároveň i tohle?</p>
           <div className="chips">
             {related
               .filter((k) => !ui.picked.includes(k))
@@ -632,13 +751,16 @@ export function Poradce() {
           <div className="box">
             <h3>Jak to funguje</h3>
             <p>
-              Prošli jsme {fmt(D.stats.clanku)} volně dostupných vědeckých článků o {D.stats.druhu}{" "}
-              bylinách a léčivých houbách. Aplikace rozezná přes {D.nem.length} konkrétních nemocí a
-              příznaků. U každé potíže ukážeme nahoře to, co bylo nejvíc testováno na lidech. Méně
-              jisté výsledky jsou schované.
+              Prošli jsme {fmt(D.stats.clanku)} vědeckých článků o {D.species.length} bylinách a
+              léčivých houbách. Aplikace rozezná přes {Math.floor(D.nem.length / 10) * 10} nemocí a
+              příznaků. Nahoře doporučíme byliny testované přímo na vaši potíž, seřazené podle počtu
+              a kvality studií s lidmi. Byliny, které mají studie jen na příbuzné potíže, najdete v
+              rozbalovacím bloku „Obecné doporučení“. Výsledky jen z laboratoře jsou schované pod
+              „Méně jisté“.
             </p>
             <p className="note">
-              Vyplňte si <Link to="/profil">profil</Link> – označíme, co pro vás není vhodné.
+              Vyplňte si <Link to="/interakce">Moje zdraví</Link> (léky, nemoci, doplňky stravy a
+              stavy jako těhotenství) – upozorníme vás, co pro vás není vhodné.
             </p>
           </div>
         )}
@@ -648,9 +770,9 @@ export function Poradce() {
   const items = [...ui.nem.flatMap(nemBlock), ...tps.flatMap(topicBlock)];
 
   // With several complaints: the herb that covers all (or most) of them goes first.
-  let coverItem: Item | null = null;
+  let coverItems: Item[] = [];
   if (labels.length >= 2) {
-    const c = D.species
+    const cands = D.species
       .filter(inPool)
       .filter((x) => !blocked(x.k, prof))
       .map((x) => {
@@ -666,16 +788,37 @@ export function Poradce() {
         };
       })
       .filter((x) => x.n >= 2 && x.g)
-      .sort((a, b) => b.n - a.n || b.str - a.str || Number(b.home) - Number(a.home))[0];
-    if (c && c.g && c.lab) {
+      .sort((a, b) => b.n - a.n || b.str - a.str || Number(b.home) - Number(a.home));
+    // never two herbs with the same risk (e.g. both thin the blood or lower sugar)
+    const used = new Set<string>();
+    const pick: typeof cands = [];
+    for (const c of cands) {
+      if (pick.length >= 3) break;
+      const rk = riskKeys(c.k);
+      if (rk.some((r) => used.has(r))) continue;
+      rk.forEach((r) => used.add(r));
+      pick.push(c);
+    }
+    coverItems = pick.flatMap((c) => {
+      if (!c.g || !c.lab) return [];
       const id = c.lab.id;
       const st = id.startsWith("n:") ? bestOf(nstudies(c.k, id.slice(2))) : best(c.k, id.slice(2));
       const txt =
         c.n == labels.length
           ? "Pomáhá na všechny vybrané potíže"
           : `Pomáhá na ${c.n} z ${labels.length} vybraných potíží`;
-      coverItem = card("cover" + c.k, c.k, c.g, st, false, txt);
-    }
+      return [card("cover" + c.k, c.k, c.g, st, false, txt)];
+    });
+    if (coverItems.length > 1)
+      coverItems.unshift({
+        key: "coverh",
+        el: (
+          <p className="note">
+            Nejdřív byliny, které pomáhají na více vašich potíží najednou. Nevybíráme dvě se stejným
+            rizikem (např. obě ředí krev).
+          </p>
+        ),
+      });
   }
   const potize = [...ui.nem.map((k) => "n:" + k), ...ui.picked.map((k) => "t:" + k)];
   const saved = potize.length > 0 && potize.every((f) => prof.has(f));
@@ -710,6 +853,16 @@ export function Poradce() {
               {TP[k]?.n} ✕
             </button>
           ))}
+          {potize.length ? (
+            <button
+              type="button"
+              className="chip sm save-pot"
+              aria-pressed={saved}
+              onClick={() => potize.forEach((f) => toggleProf(f, !saved))}
+            >
+              {saved ? "✓ Uloženo v Moje zdraví" : "💾 Uložit potíže"}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="seg seg-row">
@@ -719,27 +872,22 @@ export function Poradce() {
             key={x[0]}
             type="button"
             className="chip sm"
-            aria-pressed={ui.pf == x[0]}
-            onClick={() => setUI({ pf: x[0] })}
+            aria-pressed={pools.includes(x[0])}
+            onClick={() => togglePool(x[0])}
           >
             {x[1]}
           </button>
         ))}
-      </div>
-      {potize.length ? (
-        <div>
-          <button
-            type="button"
-            className="chip sm"
-            aria-pressed={saved}
-            onClick={() => potize.forEach((f) => toggleProf(f, !saved))}
-          >
-            {saved ? "✓ Uloženo v profilu" : "💾 Uložit potíže do profilu"}
+        {pools.length ? (
+          <button type="button" className="chip sm clear-sel" onClick={() => setUI({ pf: "vse" })}>
+            ✕ Vše
           </button>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
       <GeneralAlerts />
-      {coverItem ? coverItem.el : null}
+      {coverItems.map((x) => (
+        <Fragment key={x.key}>{x.el}</Fragment>
+      ))}
       {items.map((x) => (
         <Fragment key={x.key}>{x.el}</Fragment>
       ))}

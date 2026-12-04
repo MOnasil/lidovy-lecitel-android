@@ -6,12 +6,7 @@ import { D } from "./data";
 const P = photos as Record<string, Record<string, string>>;
 
 /** Photos that do not show the plant itself (microscope, collage, building…) – hidden until replaced. */
-const HIDDEN = new Set([
-  "avena_sativa",
-  "cichorium_intybus",
-  "spirulina",
-  "panax_ginseng",
-]);
+const HIDDEN = new Set(["harpagophytum_procumbens"]);
 
 export const photoUrl = (k: string, file: string): string | null =>
   HIDDEN.has(k) ? null : (P[k]?.[file] ?? null);

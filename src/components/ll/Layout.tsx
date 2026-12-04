@@ -6,21 +6,22 @@ import { SP } from "@/lib/ll/data";
 import { avatarSrc } from "@/lib/ll/avatars";
 import { useApp } from "@/lib/ll/store";
 import { Welcome } from "./Welcome";
+import { Toast, restoreBack } from "./common";
 
 const NAV = [
   { to: "/", label: "Co mě trápí", exact: true },
   { to: "/atlas", label: "Atlas" },
-  { to: "/interakce", label: "Moje léky" },
-  { to: "/zahradka", label: "Moje zahrádka" },
+  // "Moje zahrádka" is hidden for now (the page and its data stay, /zahradka redirects)
   { to: "/lekarnik", label: "Rada lékárníka" },
+  { to: "/interakce", label: "Moje zdraví" },
 ] as const;
 
 const LEGACY: Record<string, string> = {
   poradce: "/",
-  doma: "/zahradka",
+  doma: "/interakce",
   atlas: "/atlas",
   babske: "/babske",
-  zahradka: "/zahradka",
+  zahradka: "/interakce",
   profil: "/profil",
 };
 
@@ -209,7 +210,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const setX = (x: number, anim = false) => {
     const m = mainRef.current;
     if (!m) return;
-    m.style.transition = anim ? "transform .18s ease-out" : "none";
+    m.style.transition = anim ? "transform .2s cubic-bezier(.4,0,.6,1)" : "none";
     m.style.transform = x ? `translateX(${x}px)` : "";
   };
   const onTouchMove = (e: React.TouchEvent) => {
@@ -252,13 +253,22 @@ export function Layout({ children }: { children: ReactNode }) {
     if (tabIndex >= 0) {
       const next = NAV[tabIndex + (dx < 0 ? 1 : -1)];
       if (next) {
-        setSlide(dx < 0 ? "l" : "r");
-        void nav({ to: next.to });
+        // finish the movement the finger started, then the next page glides in from that side
+        setX(dx < 0 ? -window.innerWidth : window.innerWidth, true);
+        setTimeout(() => {
+          setSlide(dx < 0 ? "l" : "r");
+          void nav({ to: next.to });
+        }, 190);
       } else setX(0, true);
     } else if (dx > 0 && typeof window != "undefined" && window.history.length > 1) {
       window.history.back();
     } else setX(0, true);
   };
+
+  // coming back from a herb detail: scroll to the card the user left
+  useEffect(() => {
+    if (!path.startsWith("/atlas/")) restoreBack(path);
+  }, [path]);
 
   // keep the active tab visible in the scrolling menu
   useEffect(() => {
@@ -321,10 +331,13 @@ export function Layout({ children }: { children: ReactNode }) {
             <AccountLink />
           </div>
           <nav className="site-nav" aria-label="Hlavní">
-            {NAV.map((n) => (
+            {NAV.map((n, i) => (
               <Link
                 key={n.to}
                 to={n.to}
+                onClick={() => {
+                  if (tabIndex >= 0 && i != tabIndex) setSlide(i > tabIndex ? "l" : "r");
+                }}
                 activeOptions={{ exact: "exact" in n && n.exact }}
                 activeProps={{ "aria-current": "page" }}
               >
@@ -355,11 +368,10 @@ export function Layout({ children }: { children: ReactNode }) {
           {children}
         </main>
         <p className="note mt-[22px]">
-          Informační encyklopedie, ne diagnóza ani léčebné doporučení. Texty shrnují, co naznačují
-          vědecké studie a co se tradičně používá; vznikly rozborem volně dostupných článků
-          (většinou jen abstraktů) a zatím je nezkontroloval farmaceut ani lékař. Při potížích,
-          které trvají nebo se zhoršují, jděte k lékaři. Užíváte-li léky, poraďte se před užitím
-          bylin s lékárníkem.
+          Informační encyklopedie, ne diagnóza ani léčebné doporučení.{" "}
+          <Link to="/profil" hash="o-aplikaci">
+            Více
+          </Link>
         </p>
       </div>
       <Uvod />
@@ -373,6 +385,7 @@ export function Layout({ children }: { children: ReactNode }) {
         />
       ) : null}
       <Welcome />
+      <Toast />
       <LegacyHashRedirect />
     </>
   );

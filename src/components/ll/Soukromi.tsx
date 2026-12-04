@@ -5,7 +5,7 @@ export function Soukromi() {
   return (
     <section className="box gdpr">
       <h2>Zásady ochrany osobních údajů</h2>
-      <p className="note">Platí od 21. 11. 2026 pro testovací verzi aplikace.</p>
+      <p className="note">Platí od 2. 12. 2026 pro testovací verzi aplikace.</p>
 
       <h3>Kdo údaje zpracovává</h3>
       <p>
@@ -22,9 +22,9 @@ export function Soukromi() {
         <li>
           <b>Zdravotní profil</b> (nemoci, alergie, léky, co vás trápí, co máte doma) – aby aplikace
           upozornila na možné střety bylin s léky a doporučila vhodné byliny. Jde o údaje o zdraví,
-          proto je zpracováváme jen na základě vašeho <b>výslovného souhlasu</b> (čl. 9 odst. 2
-          písm. a GDPR), který udělujete jejich vyplněním. Bez přihlášení zůstávají jen ve vašem
-          zařízení.
+          proto je k účtu ukládáme jen na základě vašeho <b>výslovného souhlasu</b> (čl. 9 odst. 2
+          písm. a GDPR), který udělujete zaškrtnutím při registraci nebo tlačítkem „Souhlasím“ v
+          Moje zdraví. Bez přihlášení zůstávají jen ve vašem zařízení a nikam se neodesílají.
         </li>
         <li>
           <b>Dotaz lékárníkovi</b> – v testovací verzi zůstává jen ve vašem zařízení a nikam se
@@ -42,21 +42,23 @@ export function Soukromi() {
       <p>
         Údaje ukládáme u zpracovatelů, kteří pro nás zajišťují techniku: Supabase (databáze a
         přihlášení), Resend (odeslání komentáře e-mailem správci), Google (tabulka s komentáři) a
-        Lovable (provoz webové verze). Někteří z nich mohou údaje zpracovávat i mimo EU na základě
-        standardních smluvních doložek EU. Údaje neprodáváme a nepoužíváme k reklamě.
+        poskytovatel hostingu webové verze. Někteří z nich mohou údaje zpracovávat i mimo EU na
+        základě standardních smluvních doložek EU. Údaje neprodáváme a nepoužíváme k reklamě.
       </p>
 
       <h3>Jak dlouho</h3>
       <p>
         Údaje účtu a profilu po dobu existence účtu. Komentáře nejdéle 3 roky. Údaje uložené jen v
-        zařízení smažete v profilu tlačítkem „Vymazat moje data“.
+        zařízení smažete v profilu tlačítkem „Vymazat moje data“. Po odvolání souhlasu nebo smazání
+        účtu údaje o zdraví z účtu hned mažeme.
       </p>
 
       <h3>Vaše práva</h3>
       <p>
         Máte právo na přístup k údajům, jejich opravu, výmaz, omezení zpracování a přenositelnost,
         právo vznést námitku a kdykoli odvolat souhlas (odvolání nemá vliv na zpracování před ním).
-        Můžete také podat stížnost u Úřadu pro ochranu osobních údajů (www.uoou.gov.cz).
+        V profilu v části „Moje údaje a souhlas“ si údaje stáhnete, odvoláte souhlas nebo smažete
+        účet. Můžete také podat stížnost u Úřadu pro ochranu osobních údajů (www.uoou.gov.cz).
       </p>
 
       <p className="note">

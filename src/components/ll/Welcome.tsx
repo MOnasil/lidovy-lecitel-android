@@ -41,23 +41,26 @@ export function Welcome({ force, onClose }: { force?: boolean; onClose?: () => v
           </li>
           <li>🌿 Atlas 200 rostlin a hub – jak je užívat, jak je poznat a kde je sehnat.</li>
           <li>⚠️ Co nekombinovat s léky, jídlem a jinými bylinami.</li>
-          <li>🌱 Zahrádka – co máte doma, co pěstovat a kdy sklízet.</li>
+          <li>❤️ Oblíbené byliny a ✓ Mám doma v Moje zdraví.</li>
         </ul>
-        <h3>Proč se přihlásit</h3>
+        <h3>Přihlášení není nutné</h3>
         <ul className="welcome-list">
           <li>
             Aplikace hlídá vaše nemoci, alergie a léky a upozorní na byliny, které pro vás nejsou
             vhodné.
           </li>
-          <li>Profil se bezpečně uloží a zůstane i po přeinstalování nebo v jiném zařízení.</li>
+          <li>
+            Přihlásit se můžete později – hodí se pro odpověď lékárníka a zálohu profilu do jiného
+            zařízení.
+          </li>
         </ul>
         <div className="welcome-btns">
-          <Link to="/auth" className="btn" onClick={close}>
-            Přihlásit se / vytvořit účet
-          </Link>
-          <button type="button" className="btn ghost" onClick={close}>
-            Pokračovat bez přihlášení
+          <button type="button" className="btn" onClick={close}>
+            Začít
           </button>
+          <Link to="/auth" className="btn ghost" onClick={close}>
+            Přihlásit se
+          </Link>
         </div>
       </div>
     </div>

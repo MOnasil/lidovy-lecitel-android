@@ -1,4 +1,4 @@
-import { D, SP, U, grade, norm } from "./data";
+import { D, SP, U, gradeOf, norm, tradStudies } from "./data";
 
 /** Price ranges of ready-made products, shown without further explanation. */
 export const PRICE_KC: Record<string, string> = {
@@ -147,10 +147,10 @@ const FOLK_EXTRA =
  */
 export function interestingTrad(
   k: string,
-  tr: readonly (readonly [string, string, string, string])[],
+  tr: readonly (readonly [string, string, string, string, string?])[],
 ): boolean {
   return tr.some((t) => {
-    const g = grade(k, t[2]);
+    const g = gradeOf(tradStudies(t as [string, string, string, string, string?]));
     if (!g || g == "C") return true;
     return FOLK_EXTRA.test(t[1]);
   });
@@ -191,6 +191,8 @@ export type PharmItem = {
   combo: boolean;
   latky: string[];
   form: string | null;
+  /** SÚKL pharmaceutical form code (e.g. "SPC", "TBL FLM") */
+  sf: string;
 };
 
 /** Registered medicines with this plant, packages of the same product merged, each assigned to a form of use. */
@@ -209,6 +211,7 @@ export function pharmacyItems(k: string, formy: readonly string[]): PharmItem[] 
       combo: p.combo,
       latky: p.latky,
       form,
+      sf: p.f,
     };
     const sz = packSize(p.dop, p.f);
     if (sz && !it.sizes.includes(sz)) it.sizes.push(sz);

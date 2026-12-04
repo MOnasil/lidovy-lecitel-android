@@ -35,6 +35,7 @@ export function Prihlaseni() {
   const [done, setDone] = useState("");
   const [av, setAv] = useState("");
   const [stay, setStay] = useState(true);
+  const [agree, setAgree] = useState(false);
 
   // Already signed in (or just signed in): the profile is where medicines are filled in.
   useEffect(() => {
@@ -52,6 +53,8 @@ export function Prihlaseni() {
     setErr("");
     setDone("");
     if (mode == "signup" && !name.trim()) return setErr("Vyplňte jméno.");
+    if (mode == "signup" && !agree)
+      return setErr("Pro vytvoření účtu potvrďte souhlas se zpracováním údajů.");
     if (mode != "forgot" && pass.length < 8) return setErr("Heslo musí mít aspoň 8 znaků.");
     setBusy(true);
     try {
@@ -68,7 +71,11 @@ export function Prihlaseni() {
           password: pass,
           options: {
             emailRedirectTo: "cz.lidovylecitel.app://auth",
-            data: { display_name: name.trim().slice(0, 80), avatar: av },
+            data: {
+              display_name: name.trim().slice(0, 80),
+              avatar: av,
+              souhlas_zdravi: new Date().toISOString().slice(0, 10),
+            },
           },
         });
         if (error) setErr(czAuthError(error.message));
@@ -177,6 +184,21 @@ export function Prihlaseni() {
               <span>
                 Zůstat přihlášen
                 <small className="note"> – odškrtněte na cizím nebo sdíleném zařízení</small>
+              </span>
+            </label>
+          ) : null}
+          {mode == "signup" ? (
+            <label className="check" htmlFor="agree">
+              <input
+                type="checkbox"
+                id="agree"
+                checked={agree}
+                onChange={(e) => setAgree(e.target.checked)}
+              />
+              <span>
+                Souhlasím se <Link to="/soukromi">Zásadami ochrany osobních údajů</Link> a se
+                zpracováním údajů o zdraví, které do aplikace zadám (léky, nemoci, doplňky a stavy
+                jako těhotenství). Souhlas mohu kdykoli odvolat v profilu.
               </span>
             </label>
           ) : null}

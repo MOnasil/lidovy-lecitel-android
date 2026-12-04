@@ -1,6 +1,21 @@
-import { useState } from "react";
-import { D, GL, HUM, SP, TOP, grade, score, studies, type Warn } from "@/lib/ll/data";
+import { useEffect, useRef, useState } from "react";
+import {
+  D,
+  GL,
+  HUM,
+  SP,
+  TOP,
+  fmt,
+  grade,
+  humanCount,
+  evidenceNotes,
+  kat,
+  score,
+  studies,
+  type Warn,
+} from "@/lib/ll/data";
 import { ABSORB } from "@/lib/ll/absorb";
+import { FORM_TIPS, bestFirst, productForm } from "@/lib/ll/vstrebani";
 import {
   PRICE_KC,
   READY_SRC,
@@ -13,7 +28,7 @@ import {
 } from "@/lib/ll/display";
 import { hasPhoto, photoUrl } from "@/lib/ll/photos";
 import type { Grade, Species } from "@/lib/ll/types";
-import { FBUY, FICON, MineButtons, StudyItem, gotoForm } from "./common";
+import { FBUY, FICON, MineRow, StudyItem, gotoForm, poSummary } from "./common";
 import { scrollToAnchor } from "@/lib/ll/jump";
 
 /** Background tint of each form icon (light, matches the Poradce chips). */
@@ -50,9 +65,10 @@ export const FSHORT: Record<string, string> = {
   jidlo: "Jídlo",
 };
 
-/** How well a form gets into the body: 3 = good, 2 = medium, 1 = mostly local effect. */
+/** How well a form gets into the body: 3 = good, 2 = medium, 1 = weak or local effect.
+ *  Capsules usually hold plain powdered herb, so they are "medium" like tea; only extracts and tinctures are "good". */
 const FABS: Record<string, [number, string]> = {
-  kapsle: [3, "Vstřebání dobré"],
+  kapsle: [2, "Vstřebání střední (prášek z byliny)"],
   extrakt: [3, "Vstřebání dobré"],
   tinkb: [3, "Vstřebání dobré"],
   tinktura: [3, "Vstřebání dobré"],
@@ -63,9 +79,78 @@ const FABS: Record<string, [number, string]> = {
   koreni: [2, "Vstřebá se s jídlem"],
   jidlo: [2, "Vstřebá se s jídlem"],
   prasek: [2, "Vstřebání střední"],
-  olej: [1, "Působí hlavně v místě použití"],
-  zevne: [1, "Působí hlavně v místě použití"],
+  olej: [3, "Působí přímo v místě – vhodné"],
+  sprej: [3, "Působí přímo na sliznici nosu"],
+  zevne: [3, "Působí přímo v místě – vhodné"],
 };
+
+/** Forms whose plain version follows the herb's own absorption study result. */
+const PLAIN_FORMS = new Set([
+  "kapsle",
+  "prasek",
+  "caj",
+  "odvar",
+  "odvarb",
+  "sirup",
+  "koreni",
+  "jidlo",
+]);
+const SPECIAL = /speciáln|fytozom|micel|emulz|lecitin|mikroniz|cyklodextrin|standardiz/i;
+
+/** Absorption of one form of one herb; absorption studies (ABSORB) override the generic table. */
+export function formAbs(k: string, f: string): [number, string] {
+  const base = FABS[f] ?? [2, "Vstřebání střední"];
+  const ab = ABSORB[k];
+  if (!ab || f == "olej" || f == "zevne") return base;
+  const lvl = ab.v == "dobrá" ? 3 : ab.v == "střední" ? 2 : 1;
+  if (f == "kapsle" && lvl < 3 && ab.k && SPECIAL.test(ab.k))
+    return [2, "Běžné kapsle slabé, speciální formy dobré"];
+  if (PLAIN_FORMS.has(f)) {
+    const n = Math.min(lvl, base[0]);
+    return n == 1
+      ? [1, "Běžná forma: vstřebání slabé"]
+      : n == 2
+        ? [2, "Vstřebání střední"]
+        : [3, "Vstřebání dobré"];
+  }
+  // extracts / tinctures: special forms named in the study help where plain ones are weak
+  if (lvl < 3 && ab.k && SPECIAL.test(ab.k)) return [3, "Speciální forma: vstřebání dobré"];
+  return lvl == 3
+    ? [3, "Vstřebání dobré"]
+    : lvl == 2
+      ? [2, "Vstřebání střední"]
+      : [1, "Vstřebání slabé"];
+}
+
+/** Which forms the dosing text (based on studies) names, so those come first. */
+const FORM_WORDS: [string, RegExp][] = [
+  ["extrakt", /extrakt|standardiz/i],
+  ["kapsle", /kaps|tablet|extrakt|standardiz/i],
+  ["tinktura", /tinktur|kapky/i],
+  ["tinkb", /tinktur|kapky/i],
+  ["caj", /nálev|čaj/i],
+  ["odvar", /odvar/i],
+  ["odvarb", /odvar/i],
+  ["sirup", /sirup/i],
+  ["olej", /olej/i],
+  ["zevne", /mast|krém|gel|zevně|obklad|kloktá|výplach|ústní/i],
+  ["prasek", /prášek/i],
+  ["jidlo", /jídl|zelenin|ovoc|plody/i],
+  ["koreni", /kořen[ií]/i],
+];
+export function studyFormRank(k: string, f: string): number {
+  const t = String(D.use[k]?.[0] ?? "");
+  const rx = FORM_WORDS.find((x) => x[0] == f)?.[1];
+  if (!rx) return 99;
+  // a sentence that names the form only to say it works poorly does not count
+  let pos = 0;
+  for (const sen of t.split(/(?<=[.;])\s+/)) {
+    const m = sen.search(rx);
+    if (m >= 0 && !/málo|špatně|nedoporuč|ne\s+dlouhodob|méně účinn/i.test(sen)) return pos + m;
+    pos += sen.length + 1;
+  }
+  return 99;
+}
 
 export const TICON: Record<string, string> = {
   unava: "⚡",
@@ -76,8 +161,22 @@ export const TICON: Record<string, string> = {
   plice: "🫁",
   traveni: "🍽️",
   hlava: "🤕",
-  klouby: "🦴",
-  kuze: "🩹",
+  kloub: "🦴",
+  svaly: "💪",
+  rany: "🩹",
+  vlasy: "💇",
+  oci: "👁️",
+  usi: "👂",
+  zily: "🦵",
+  nohy: "🦶",
+  tehot: "🤰",
+  cesty: "🧳",
+  sport: "🏃",
+  stari: "⏳",
+  nos: "👃",
+  plodnost: "💞",
+  stitna: "🦋",
+  kuze: "🧴",
   srdce: "❤️",
   cukr: "🩸",
   pamet: "🧠",
@@ -95,7 +194,7 @@ const GWORD: Record<Grade, string> = {
   S: "silně doloženo",
   A: "doloženo",
   B: "první důkazy",
-  C: "jen laboratoř",
+  C: "jen pokusy",
 };
 /** Topic tiles shown before "Další účinky". */
 const TOP_N = 5;
@@ -219,18 +318,59 @@ export function FormIcons({
   s,
   jump,
   onPick,
+  row,
+  grid2,
+  bare,
 }: {
   s: Species;
+  /** icons with labels, no heading – in a row next to the heart (they wrap when long) */
+  bare?: boolean;
+  /** long name next to it: 2 icons per row (2×2) instead of one long row */
+  grid2?: boolean;
   jump?: boolean;
+  /** one horizontal row (detail header, next to the name) */
+  row?: boolean;
   /** Clicking a form opens something else (e.g. the detail page at that form). */
   onPick?: (f: string) => void;
 }) {
   if (!s.formy || !s.formy.length) return null;
   const fs = [...s.formy].sort((a, b) => (FABS[b]?.[0] ?? 2) - (FABS[a]?.[0] ?? 2)).slice(0, 6);
+  if (bare)
+    return (
+      <div className="fo-bare" aria-label="Podání">
+        {fs.map((f) => {
+          const n = FSHORT[f] || D.forms[f]?.[0] || f;
+          return (
+            <button
+              key={f}
+              type="button"
+              className="fo-b"
+              aria-label={n}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (onPick) onPick(f);
+                else gotoForm("f-" + f);
+              }}
+            >
+              <span
+                className="hd-fo"
+                style={{ background: FCOLOR[f] || "#F1EFE8" }}
+                aria-hidden="true"
+              >
+                {FICON[f] || "•"}
+              </span>
+              <span className="fo-l">{n}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
   return (
-    <div className="hd-forms">
+    <div className={`hd-forms${row ? " row" : ""}`}>
       <div className="hd-forms-h">Podání</div>
-      <div className={`hd-fgrid ${fs.length > 3 ? "c2" : "c1"}`}>
+      <div
+        className={`hd-fgrid ${row ? "r" : fs.length > 3 ? "c2" : "c1"}${grid2 && fs.length > 2 ? " g2" : ""}`}
+      >
         {fs.map((f) => {
           const inner = (
             <>
@@ -268,32 +408,86 @@ export function FormIcons({
   );
 }
 
-/** Header card: photo, name, Latin name, short description, coloured form icons, when and how often. */
+/** Description next to the photo; longer texts are clamped to the photo height with "více". */
+function HeadDesc({ text, ln }: { text: string; ln?: string[] | undefined }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  // with a photo: only as many whole lines as fit next to it, "více…" on the line level with
+  // the photo's bottom edge
+  const [maxH, setMaxH] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    const pic = el?.closest(".hd-row")?.querySelector<HTMLElement>(".hd-picc");
+    if (!el || !pic) return;
+    const fit = () => {
+      const lh = parseFloat(getComputedStyle(el.querySelector(".hd-desc") ?? el).lineHeight) || 18;
+      const lines = Math.max(2, Math.floor((pic.offsetHeight - lh) / lh));
+      setMaxH(lines * lh);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(pic);
+    return () => ro.disconnect();
+  }, [text]);
+  useEffect(() => {
+    const el = ref.current;
+    if (el && !open) setLong(el.scrollHeight > el.clientHeight + 4);
+  }, [text, open, maxH]);
+  return (
+    <div className="hd-txt">
+      <div
+        ref={ref}
+        className={`hd-desc-w${open ? " open" : ""}`}
+        style={!open && maxH ? { maxHeight: maxH } : undefined}
+      >
+        <p className="hd-desc">{text}</p>
+        {ln && ln.length ? <p className="hd-ln">Lidově: {ln.join(", ")}</p> : null}
+      </div>
+      {long || open ? (
+        <button type="button" className="linkish hd-more-b" onClick={() => setOpen((v) => !v)}>
+          {open ? "méně" : "více…"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** Header card: name with the forms of use beside it, then the photo with the whole description. */
 export function HeadCard({ s, extra }: { s: Species; extra?: React.ReactNode }) {
   const u = D.use[s.k];
+  const text = [s.popis, D.zaj?.[s.k]]
+    .filter(Boolean)
+    .map((t) => t!.trim().replace(/([^.!?…])$/, "$1."))
+    .join(" ");
+  const mine = (
+    <MineRow
+      k={s.k}
+      compact
+      share={{
+        title: `${s.cz} – Lidový léčitel`,
+        text: `${s.cz.split(" (")[0]}: na co pomáhá podle studií`,
+      }}
+    />
+  );
   return (
     <section className="hd card-l">
-      <h2 className="hd-name">{s.cz}</h2>
-      <div className="hd-sub">
-        <span className="hd-lat">{s.lat}</span>
-        <MineButtons k={s.k} />
+      <div className="hd-top">
+        <div className="hd-ttl">
+          <h2 className="hd-name">{s.cz}</h2>
+          <span className="hd-lat">{s.lat}</span>
+        </div>
+        <FormIcons s={s} jump row grid2={s.cz.length > 16} />
       </div>
+      {hasPhoto(s.k) ? null : <div className="hd-sub">{mine}</div>}
       <div className="hd-row">
         {hasPhoto(s.k) ? (
           <div className="hd-picc">
             <HeadPic k={s.k} />
+            {mine}
           </div>
         ) : null}
-        <div className="hd-txt">
-          <p className="hd-desc">
-            {[s.popis, D.zaj?.[s.k]]
-              .filter(Boolean)
-              .map((t) => t!.trim().replace(/([^.!?…])$/, "$1."))
-              .join(" ")}
-          </p>
-          {s.ln && s.ln.length ? <p className="hd-ln">Lidově: {s.ln.join(", ")}</p> : null}
-        </div>
-        <FormIcons s={s} jump />
+        <HeadDesc text={text} ln={s.ln} />
       </div>
       <HeadFacts k={s.k} />
       {u && (u[1] || u[2]) ? (
@@ -312,24 +506,23 @@ export function EvidenceCard({ k }: { k: string }) {
     .filter((x): x is readonly [(typeof TOP)[number], Grade] => x[1] != null)
     .sort((a, b) => score(k, b[0].k) - score(k, a[0].k));
   if (!gs.length) return null;
+  const sp = SP[k];
   const sure = gs.filter((x) => x[1] != "C");
   const less = gs.filter((x) => x[1] == "C");
   const tile = (t: (typeof TOP)[number], g: Grade) => {
     const st = studies(k, t.k).filter((x) => x.d == "p");
     const hum = st.filter((x) => HUM.includes(x.st));
-    const meta = hum.filter((x) => x.st == "meta_analysis" || x.st == "systematic_review").length;
-    const ppl = hum.length - meta;
-    const dose = hum.find((x) => x.dose)?.dose;
+    const n = humanCount(st);
+    const en = evidenceNotes(st, sp?.formy);
+    const verb = n == 1 ? "naznačuje" : n < 5 ? "naznačují" : "naznačuje";
     const detail =
       g == "C"
-        ? `Zatím jen laboratoř a zvířata · ${st.length} ${plural(st.length, "studie", "studie", "studií")}`
-        : `${GL[g]} · ${ppl} ${plural(ppl, "studie", "studie", "studií")} na lidech${
-            meta
-              ? `, ${meta} ${plural(meta, "přehledová studie", "přehledové studie", "přehledových studií")}`
-              : ""
-          }`;
+        ? `Zatím jen pokusy v laboratoři a na zvířatech (${st.length} ${plural(st.length, "studie", "studie", "studií")})`
+        : g == "S"
+          ? `Doloženo ${fmt(n)} ${n == 1 ? "studií" : "studiemi"} na lidech`
+          : `Přínos ${verb} ${fmt(n)} ${plural(n, "studie", "studie", "studií")} na lidech`;
     const all = studies(k, t.k)
-      .filter((x) => x.d == "p" || x.d == "m")
+      .filter((x) => (x.d == "p" || x.d == "m") && !x.e)
       .sort(
         (a, b) =>
           Number(HUM.includes(b.st)) - Number(HUM.includes(a.st)) || (b.y ?? 0) - (a.y ?? 0),
@@ -343,7 +536,13 @@ export function EvidenceCard({ k }: { k: string }) {
           <div className="ev-t">
             <b>{t.n}</b>
             <small>{detail}</small>
-            {dose ? <small className="ev-dose">Ve studiích: {dose}</small> : null}
+            {g != "C" && en.formNote ? <small className="ev-note">{en.formNote}</small> : null}
+            {g != "C" && en.old ? (
+              <small className="ev-note">
+                Všechny studie jsou starší než 15 let, novější zatím chybí.
+              </small>
+            ) : null}
+            {g != "C" && poSummary(hum) ? <small className="ev-po">{poSummary(hum)}</small> : null}
           </div>
           <span className="ev-strength">
             <span className="ev-dots" aria-hidden="true">
@@ -361,7 +560,10 @@ export function EvidenceCard({ k }: { k: string }) {
             <p className="note">Zdroje k tomuto účinku zatím nemáme.</p>
           )}
           {all.length > 25 ? (
-            <p className="note">a dalších {all.length - 25} ve Studiích níže</p>
+            <p className="note">
+              Dalších {all.length - 25} {plural(all.length - 25, "studii", "studie", "studií")}{" "}
+              najdete níže v části Studie.
+            </p>
           ) : null}
         </div>
       </details>
@@ -373,7 +575,7 @@ export function EvidenceCard({ k }: { k: string }) {
       {sure.length ? (
         sure.slice(0, TOP_N).map((x) => tile(x[0], x[1]))
       ) : (
-        <p className="note">Zatím bez použití testovaného na lidech.</p>
+        <p className="note">Zatím žádný účinek ověřený na lidech.</p>
       )}
       {sure.length > TOP_N || (sure.length && less.length) ? (
         <details>
@@ -447,45 +649,22 @@ export function MonthCard({ k }: { k: string; fungus?: boolean }) {
 }
 
 /** Growing + price tiles, absorption meter and the warning tile. */
-export function FactTiles({ k, w, risks }: { k: string; w: Warn[]; risks: number }) {
-  const ab = ABSORB[k];
-  const lvl = ab ? (ab.v == "dobrá" ? 3 : ab.v == "střední" ? 2 : 1) : 0;
+export function FactTiles({ w, risks }: { k: string; w: Warn[]; risks: number }) {
   const nWarn = w.length + (risks ? 1 : 0);
+  if (!nWarn) return null;
   return (
-    <>
-      {ab ? (
-        <section className="card-l">
-          <h3 className="cl-h">Vstřebatelnost</h3>
-          <div className={`ameter a${lvl}`} aria-label={ab.v}>
-            <i />
-            <i />
-            <i />
-          </div>
-          <p className="ab-t">
-            <b>{ab.v.charAt(0).toUpperCase() + ab.v.slice(1)}</b> · {ab.s}
-          </p>
-          {ab.k ? (
-            <p className="ab-t">
-              <b>S čím kombinovat:</b> {ab.k}
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-      {nWarn ? (
-        <button type="button" className="card-l warn-tile" onClick={() => scrollToAnchor("pozor")}>
-          <span aria-hidden="true">⚠️</span>
-          <span>
-            <b>Pozor ({nWarn})</b>
-            <small>
-              {w
-                .slice(0, 2)
-                .map((x) => x.t.split(/[.–]/)[0]!.trim())
-                .join(" · ") || "Rizika popsaná ve studiích"}
-            </small>
-          </span>
-        </button>
-      ) : null}
-    </>
+    <button type="button" className="card-l warn-tile" onClick={() => scrollToAnchor("pozor")}>
+      <span aria-hidden="true">⚠️</span>
+      <span>
+        <b>Pozor ({nWarn})</b>
+        <small>
+          {w
+            .slice(0, 2)
+            .map((x) => x.t.split(/[.–]/)[0]!.trim())
+            .join(" · ") || "Rizika popsaná ve studiích"}
+        </small>
+      </span>
+    </button>
   );
 }
 
@@ -499,18 +678,43 @@ const READY_NAME: Record<string, string> = {
   zevne: "Mast nebo gel",
 };
 
+/** "Léky, extrakty a čaje" – what this herb can be bought as (only what is really listed). */
+function buyTitle(fb: string[], ready: string[], meds: boolean) {
+  const has = (l: string[], fs: string[]) => fs.some((f) => l.includes(f));
+  const parts = [
+    meds ? "léky" : "",
+    has(fb, ["kapsle", "extrakt", "tinktura", "prasek"]) || has(ready, ["tinkb"]) ? "extrakty" : "",
+    has(ready, ["caj", "odvar", "odvarb"]) ? "čaje" : "",
+    has(fb, ["sirup"]) ? "sirupy" : "",
+    has(fb, ["olej"]) ? "oleje" : "",
+    has(ready, ["zevne"]) ? "masti" : "",
+    has(fb, ["sprej"]) ? "spreje" : "",
+  ].filter(Boolean);
+  if (!parts.length) return "Koupit hotové";
+  const s = parts.length > 1 ? parts.slice(0, -1).join(", ") + " a " + parts.at(-1) : parts[0]!;
+  return s[0]!.toUpperCase() + s.slice(1);
+}
+
 export function FormsAbsorb({ s }: { s: Species }) {
-  const byAbs = (a: string, b: string) => (FABS[b]?.[0] ?? 2) - (FABS[a]?.[0] ?? 2);
+  const ab = ABSORB[s.k];
+  const abLvl = ab ? (ab.v == "dobrá" ? 3 : ab.v == "střední" ? 2 : 1) : 0;
+  // forms used in studies first (in the order the dosing text names them), then by absorption
+  const byAbs = (a: string, b: string) =>
+    studyFormRank(s.k, a) - studyFormRank(s.k, b) || formAbs(s.k, b)[0] - formAbs(s.k, a)[0];
   const ph = pharmacyItems(s.k, s.formy);
   const fb = s.formy.filter((f) => FBUY.includes(f)).sort(byAbs);
   const fh = s.formy.filter((f) => !FBUY.includes(f)).sort(byAbs);
   // home forms that also exist ready-made (a registered tea, an ointment) are listed under "Koupit hotové"
   const ready = fh.filter((f) => ph.some((x) => x.form == f));
+  // products without a form of use join the first pharmacy list – one list, not two
+  const other = ph.filter((x) => !x.form);
+  const firstPh = [...fb, ...ready].find((f) => ph.some((x) => x.form == f));
   const item = (f: string, mode: "buy" | "home" | "ready" = FBUY.includes(f) ? "buy" : "home") => {
     const F = D.forms[f];
     if (!F) return null;
     const src = mode == "ready" ? READY_SRC : formSources(s.k, f);
-    const a = FABS[f] ?? [2, "Vstřebání střední"];
+    const a = formAbs(s.k, f);
+    const used = studyFormRank(s.k, f) < 99;
     return (
       <div key={mode + f} className="fa" id={mode == "ready" ? `f-${f}-hotove` : `f-${f}`}>
         <span className="hd-fo" style={{ background: FCOLOR[f] || "#F1EFE8" }} aria-hidden="true">
@@ -533,22 +737,54 @@ export function FormsAbsorb({ s }: { s: Species }) {
               <i />
             </span>
             <span className={`fa-pill a${a[0]}`}>{a[1]}</span>
+            {used ? <span className="fa-used">✓ použito ve studiích</span> : null}
           </div>
-          <p className="fa-note">
-            {F[2]} <b>Kdy:</b> {F[3]}
-          </p>
-          {mode == "home" ? null : <PharmList items={ph.filter((x) => x.form == f)} />}
+          <details className="fa-tips-d">
+            <summary>Jak to užívat, aby se dobře vstřebalo ▾</summary>
+            <p className="fa-note">
+              {F[2]} <b>Kdy:</b> {F[3]}
+            </p>
+            {FORM_TIPS[f]?.length ? (
+              <ul className="fa-tips">
+                {FORM_TIPS[f]!.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+            ) : null}
+          </details>
+          {mode == "home" ? null : (
+            <PharmList items={ph.filter((x) => x.form == f).concat(f == firstPh ? other : [])} />
+          )}
         </div>
       </div>
     );
   };
-  const other = ph.filter((x) => !x.form);
   return (
     <section className="card-l" id="formy">
-      <h3 className="cl-h">Možnosti použití a jak se vstřebají</h3>
+      <h3 className="cl-h">Možnosti použití a jak se vstřebávají</h3>
+      {ab ? (
+        <div className={`fa-herb a${abLvl}`}>
+          <div className="fa-ab">
+            <span className={`ameter sm a${abLvl}`} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <b>
+              Vstřebávání této {kat(s)[1]}: {ab.v}
+            </b>
+          </div>
+          <p>{ab.s}</p>
+          {ab.k ? (
+            <p>
+              <b>S čím kombinovat:</b> {ab.k}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       {fb.length || ready.length ? (
         <>
-          <h4 className="fgrp">🛍️ Koupit hotové</h4>
+          <h4 className="fgrp">🛍️ {buyTitle(fb, ready, ph.length > 0)}</h4>
           {fb.map((f) => item(f, "buy"))}
           {ready.map((f) => item(f, "ready"))}
         </>
@@ -559,17 +795,22 @@ export function FormsAbsorb({ s }: { s: Species }) {
           {fh.map((f) => item(f, "home"))}
         </>
       ) : null}
-      {other.length ? (
+      {other.length && !firstPh ? (
         <div className="fa-other">
-          <PharmList items={other} label="Další přípravky v lékárně" />
+          <PharmList items={other} />
         </div>
       ) : null}
+      <p className="note">
+        Formy, které používaly studie, jsou uvedeny jako první. Kapsle s práškem z byliny se
+        vstřebávají podobně jako čaj; lépe se vstřebávají extrakty a tinktury. Kde existují studie
+        vstřebávání, řídíme se jimi. Masti, oleje a kloktadla působí přímo v místě použití.
+      </p>
       {ph.length ? (
         <p className="note ph-note">
-          Přípravky schválené Státním ústavem pro kontrolu léčiv, seřazené abecedně – nejde o
-          doporučení konkrétní značky. Před užitím si přečtěte příbalový leták nebo se poraďte s
-          lékárníkem. Zdroj: SÚKL, otevřená data, stav k{" "}
-          {D.sukl!.stav.split("-").reverse().join(". ").replace(/^0/, "")}.
+          Přípravky schválené Státním ústavem pro kontrolu léčiv. Nahoře je přípravek jen s touto
+          rostlinou, volně prodejný – nejde o doporučení konkrétní značky. Ceny jsou orientační.
+          Před užitím si přečtěte příbalový leták nebo se poraďte s lékárníkem. Zdroj: SÚKL,
+          otevřená data, stav k {D.sukl!.stav.split("-").reverse().join(". ").replace(/^0/, "")}.
         </p>
       ) : s.formy.some((f) => f == "kapsle" || f == "extrakt") ? (
         <p className="note ph-note">
@@ -614,7 +855,7 @@ const VYDEJ: Record<string, string> = {
   R: "na recept",
 };
 
-/** Pharmacy products for one form of use, shown right under the form (first 3, rest on request). */
+/** Pharmacy products for one form of use: the best one shown, the rest on request. */
 function PharmList({
   items,
   label = "Přípravky v lékárně",
@@ -624,22 +865,31 @@ function PharmList({
 }) {
   const [all, setAll] = useState(false);
   if (!items.length) return null;
-  const shown = all ? items : items.slice(0, 3);
+  const sorted = bestFirst(items);
+  const shown = all ? sorted : sorted.slice(0, 1);
   return (
     <div className="ph-list ph-open">
       <div className="ph-lbl">
-        💊 {label} ({items.length})
+        {label} ({items.length})
       </div>
-      {shown.map((p) => (
-        <div key={p.name + p.sizes.join()} className="ph-item">
-          <b>{p.name}</b>
-          {p.sizes.length ? <span className="note"> – {p.sizes.join(", ")}</span> : null}
-          <div className="note">
-            {VYDEJ[p.v] ?? p.v}
-            {p.combo ? ` · směs: ${p.latky.map((l) => l.toLowerCase()).join(", ")}` : ""}
+      {shown.map((p) => {
+        const pf = productForm(p.sf);
+        return (
+          <div key={p.name + p.sf} className="ph-item ph-row">
+            <span className="ph-ic" aria-hidden="true" title={pf.n}>
+              {pf.ic}
+            </span>
+            <span className="ph-t">
+              <b>{p.name}</b>
+              <span className="note">
+                {VYDEJ[p.v] ?? p.v}
+                {p.sizes.length ? ` · balení ${p.sizes.join(", ")}` : ""}
+                {pf.price ? ` · ${pf.price}` : ""}
+              </span>
+            </span>
           </div>
-        </div>
-      ))}
+        );
+      })}
       {items.length > shown.length ? (
         <button type="button" className="chip sm" onClick={() => setAll(true)}>
           Zobrazit další ({items.length - shown.length})

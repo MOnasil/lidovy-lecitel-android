@@ -64,15 +64,15 @@ export const FLAGS: [string, string][] = [
   ["jatra", "Mám nemocná játra"],
   ["imuno", "Mám autoimunitní nemoc, jsem po transplantaci nebo užívám léky tlumící imunitu"],
   ["onko", "Léčím se s rakovinou"],
-  ["tehot", "Jsem těhotná nebo kojím"],
+  ["tehot", "Jsem těhotná"],
 ];
 
 /** More conditions and allergies; a herb warning whose text matches `rx` is marked as unsuitable. */
 export const CONDS: { k: string; n: string; kw: string; rx: RegExp }[] = [
   {
     k: "c:hvezd",
-    n: "Alergie na hvězdnicovité (ambrozie, pelyněk, heřmánek, třapatka)",
-    kw: "alergie pyl senna ambrozie pelynek hermanek",
+    n: "Alergie na heřmánek, ambrozii a příbuzné rostliny (pelyněk, třapatka, měsíček)",
+    kw: "alergie pyl senna ambrozie pelynek hermanek hvezdnicovite slozkokvete trapatka mesicek",
     rx: /hvězdnic|ambroz|pelyň|kopretin/,
   },
   {
@@ -119,7 +119,76 @@ export const CONDS: { k: string; n: string; kw: string; rx: RegExp }[] = [
     kw: "arytmie busení srdce fibrilace",
     rx: /arytm|bušení|rytm/,
   },
+  /* life situations – shown in "Další údaje", not among illnesses */
+  {
+    k: "c:otehot",
+    n: "Snažím se otěhotnět",
+    kw: "otehotnet plodnost planuji tehotenstvi",
+    rx: /otěhot|těhotenství|těhotn/,
+  },
+  {
+    k: "c:rizeni",
+    n: "Řídím auto nebo obsluhuji stroje",
+    kw: "rizeni auto stroje",
+    rx: /neřiďte|ospal/,
+  },
+  { k: "c:alkohol", n: "Piji alkohol", kw: "alkohol pivo vino", rx: /alkohol/ },
+  {
+    k: "c:slunce",
+    n: "Hodně se opaluji nebo chodím do solária",
+    kw: "opalovani slunce solarium",
+    rx: /slunc|fotosenz|solári/,
+  },
+  { k: "c:kojim", n: "Kojím", kw: "kojim kojeni", rx: /kojen/ },
+  {
+    k: "c:zakrok",
+    n: "Čeká mě trhání zubu nebo zákrok s krvácením",
+    kw: "trhani zubu zakrok odber",
+    rx: /před operac|před zákrok/,
+  },
+  { k: "c:dite", n: "Vybírám pro dítě (do 12 let)", kw: "dite deti", rx: /^\b$/ },
+  {
+    k: "c:smeny",
+    n: "Pracuji na noční směny",
+    kw: "nocni smeny smenovy provoz",
+    rx: /ospal|neřiďte|na spaní|uklidň|nespav/,
+  },
+  { k: "c:dieta", n: "Držím redukční dietu", kw: "dieta hubnu", rx: /projím|laxat|hubn|draslík/ },
+  {
+    k: "c:kava",
+    n: "Piji hodně kávy nebo energetických nápojů",
+    kw: "kava kofein energeticke napoje",
+    rx: /kofein|kávou|kávy/,
+  },
+  {
+    k: "c:sport",
+    n: "Sportuji závodně (dopingové kontroly)",
+    kw: "sport doping zavody",
+    rx: /doping|test na drogy|THC/,
+  },
+  { k: "c:koureni", n: "Kouřím", kw: "kourim koureni cigarety", rx: /kuřák/ },
+  { k: "c:senior", n: "Je mi přes 65 let", kw: "senior stari 65", rx: /^\b$/ },
 ];
+/** Life situations ("Další údaje"): flags and CONDS keys that are not illnesses. */
+export const LIFE = [
+  "tehot",
+  "c:kojim",
+  "operace",
+  "c:zakrok",
+  "c:otehot",
+  "c:dite",
+  "c:rizeni",
+  "c:alkohol",
+  "c:smeny",
+  "c:kava",
+  "c:dieta",
+  "c:slunce",
+  "c:sport",
+  "c:koureni",
+  "c:senior",
+];
+/** A state that switches on warnings written for another key (zákrok = operace, dítě = dite). */
+const ALIAS: Record<string, string> = { operace: "c:zakrok", dite: "c:dite" };
 export const COND: Record<string, (typeof CONDS)[number]> = Object.fromEntries(
   CONDS.map((c) => [c.k, c]),
 );
@@ -150,7 +219,7 @@ export const RED: [RegExp, string][] = [
 type Bucket = Record<string, Study[]>;
 const BY: Record<string, Bucket> = {};
 for (const s of D.studies)
-  for (const sp of s.sp) {
+  for (const sp of s.d == "u" ? [] : s.sp) {
     const o = BY[sp] ?? (BY[sp] = { _: [] });
     o["_"]!.push(s);
     for (const t of s.tp) (o[t] ?? (o[t] = [])).push(s);
@@ -158,20 +227,48 @@ for (const s of D.studies)
 export const studies = (sp: string, tp?: string): Study[] => BY[sp]?.[tp || "_"] ?? [];
 const NRX: Record<string, RegExp> = {};
 for (const n of D.nem) NRX[n.k] = new RegExp(n.rx);
-export const nstudies = (sp: string, nk: string) => studies(sp).filter((s) => NRX[nk]!.test(s.ind));
+/** Studies for a condition: matched by the topic label and by the summary text (diacritics removed). */
+const SNORM = new Map<Study, string>();
+const snorm = (s: Study) => {
+  let v = SNORM.get(s);
+  if (v == null) SNORM.set(s, (v = norm(s.s)));
+  return v;
+};
+export const nstudies = (sp: string, nk: string) =>
+  studies(sp).filter((s) => NRX[nk]!.test(s.ind) || NRX[nk]!.test(snorm(s)));
 
+/** A study of several herbs (or a mixture) says less about one herb. */
+export const isMix = (s: Study) => s.sp.length > 1 || s.mx == 1;
+/** Weight of a positive human study: a randomized trial with blinding or placebo and ≥ 30 people
+ * counts fully, a smaller or open trial half. Reviews count fully. */
+export const qualityW = (s: Study) =>
+  s.st == "clinical_trial"
+    ? /r/.test(s.q || "") && /[bp]/.test(s.q || "") && (s.po?.n ?? 0) >= 30
+      ? 1
+      : 0.5
+    : s.st == "human_other"
+      ? 0.5
+      : 1;
+/** Counted toward "doloženo": human studies of this herb alone, not observational (those show only
+ * an association – "souvislost") and not mixtures (shown separately). */
+export const counts = (s: Study) => HUM.includes(s.st) && s.st != "observational" && !isMix(s);
 export function gradeOf(st: Study[]): Grade | null {
-  const hp = st.filter((s) => HUM.includes(s.st) && s.d == "p");
-  const hn = st.filter((s) => HUM.includes(s.st) && s.d == "n").length;
+  const hpAll = st.filter((s) => HUM.includes(s.st) && s.d == "p" && s.st != "observational");
+  const hp = hpAll.filter((s) => !isMix(s));
+  const hn = st.filter((s) => counts(s) && s.d == "n").length;
   if (hp.length) {
+    const W = hp.reduce((a, s) => a + qualityW(s), 0);
     const meta = hp.filter((s) => s.st == "meta_analysis").length;
-    if (hn * 4 <= hp.length && (meta >= 2 || (meta >= 1 && hp.length >= 6) || hp.length >= 10))
-      return "S";
+    if (hn * 4 <= hp.length && (meta >= 2 || (meta >= 1 && W >= 6) || W >= 10)) return "S";
     const strong =
-      hp.some((s) => s.st == "meta_analysis") ||
-      hp.filter((s) => s.st == "clinical_trial" || s.st == "systematic_review").length >= 2;
+      meta >= 1 ||
+      hp
+        .filter((s) => s.st == "clinical_trial" || s.st == "systematic_review")
+        .reduce((a, s) => a + qualityW(s), 0) >= 2;
     return strong && hn < hp.length ? "A" : "B";
   }
+  // only mixtures or only observational studies: at most "B" / "C"
+  if (hpAll.length) return "B";
   return st.some((s) => s.d == "p") ? "C" : null;
 }
 const GC = new Map<string, Grade | null>();
@@ -185,20 +282,123 @@ export function ngrade(sp: string, nk: string): Grade | null {
   if (!GC.has(key)) GC.set(key, gradeOf(nstudies(sp, nk)));
   return GC.get(key) ?? null;
 }
+/** Human studies behind a result: single studies + the studies inside the largest review
+ * (a review counts as 1 when its abstract does not say how many studies it pooled). Only the
+ * largest review is added, so the same trials are not counted twice across reviews. */
+export function humanCount(st: Study[]): number {
+  const hum = st.filter(counts);
+  const rev = hum.filter((s) => s.st == "meta_analysis" || s.st == "systematic_review");
+  const single = hum.length - rev.length;
+  return single + (rev.length ? Math.max(...rev.map((s) => s.po?.k ?? 1)) : 0);
+}
 export function rank(s: Study) {
   const i = HUM.indexOf(s.st);
   return (i < 0 ? 9 : i) * 2 + (s.d == "p" ? 0 : 1);
 }
+/** Shown as "Studie naznačují": prefer a single herb taken in a usual way with a real summary –
+ * hospital injections, mixtures and one-word summaries ("Metaanalýza injekcí.") go last. */
+const showPenalty = (s: Study) =>
+  (s.po?.r?.includes("injekce") || /injek/i.test(s.s) ? 4 : 0) +
+  (isMix(s) ? 2 : 0) +
+  (s.s.length < 45 || /^Jde o /.test(s.s) || s.e ? 3 : 0);
 export const bestOf = (st: Study[]) =>
-  st.filter((s) => s.d == "p").sort((a, b) => rank(a) - rank(b) || (b.y || 0) - (a.y || 0))[0];
+  st
+    .filter((s) => s.d == "p")
+    .sort(
+      (a, b) =>
+        Number(!HUM.includes(a.st)) - Number(!HUM.includes(b.st)) ||
+        Number(showPenalty(a) > 0) - Number(showPenalty(b) > 0) ||
+        rank(a) - rank(b) ||
+        showPenalty(a) - showPenalty(b) ||
+        (b.y || 0) - (a.y || 0),
+    )[0];
 export const best = (sp: string, tp: string) => bestOf(studies(sp, tp));
 function scoreOf(st: Study[], g: Grade | null) {
-  const hp = st.filter((s) => HUM.includes(s.st) && s.d == "p");
+  const hp = st.filter((s) => HUM.includes(s.st) && s.d == "p" && s.st != "observational");
+  // a mixture counts less than this herb alone, a small or open trial less than a good one
+  const w = (s: Study) => (isMix(s) ? 0.3 : 1) * qualityW(s);
   return (
     (g == "S" ? 3000 : g == "A" ? 1000 : g == "B" ? 100 : 0) +
-    hp.filter((s) => s.st == "meta_analysis").length * 10 +
-    hp.length
+    hp.filter((s) => s.st == "meta_analysis").reduce((a, s) => a + 10 * w(s), 0) +
+    hp.reduce((a, s) => a + w(s), 0)
   );
+}
+/** Form groups: what studies used (po.f) vs. what the app recommends (species formy). */
+const GROUP: Record<string, string> = {
+  caj: "čaj",
+  odvar: "čaj",
+  odvarb: "čaj",
+  kapsle: "extrakt nebo kapsle",
+  tableta: "extrakt nebo kapsle",
+  extrakt: "extrakt nebo kapsle",
+  prasek: "extrakt nebo kapsle",
+  tinktura: "extrakt nebo kapsle",
+  tinkb: "extrakt nebo kapsle",
+  potravina: "rostlinu jako jídlo",
+  jidlo: "rostlinu jako jídlo",
+  koreni: "rostlinu jako jídlo",
+  stava: "rostlinu jako jídlo",
+  olej: "olej",
+  mast: "přípravky na kůži",
+  zevne: "přípravky na kůži",
+  naplast: "přípravky na kůži",
+};
+/** "2 g/day", "1.2g" → "2 g denně", "1,2 g". */
+export const czDose = (d: string) =>
+  d
+    .replace(/(\d),(\d{3})\b/g, "$1 $2")
+    .replace(/(\d)\.(\d)/g, "$1,$2")
+    .replace(/\bonce daily\b/gi, "1× denně")
+    .replace(/\/kg\b/g, " na kg")
+    .replace(/(\d)\s*(mg|g|ml|mL|µg|mcg|IU|kg)\b/g, "$1 $2")
+    .replace(/\s*(\/|per )\s*(day|d)\b/gi, " denně")
+    .replace(/\btwice daily\b/gi, "2× denně")
+    .replace(/\bdaily\b/gi, "denně")
+    .replace(/\bmL\b/g, "ml")
+    .trim();
+/** Extra facts for a result tile: doses tested (I3), form mismatch (I5), mixtures (I6),
+ * observational studies (I4) and evidence older than 15 years (I9). */
+export function evidenceNotes(st: Study[], formy?: string[]) {
+  const hum = st.filter((s) => HUM.includes(s.st) && s.d == "p");
+  const own = hum.filter((s) => s.st != "observational" && !isMix(s));
+  const mix = hum.filter((s) => s.st != "observational" && isMix(s)).length;
+  const obs = hum.filter((s) => s.st == "observational").length;
+  const doses = [
+    ...new Set(
+      own
+        .map((s) => s.po?.dv || s.dose)
+        .filter((x): x is string => !!x)
+        .map(czDose),
+    ),
+  ].slice(0, 3);
+  const yrs = own.map((s) => s.y || 0).filter(Boolean);
+  const old = yrs.length > 0 && Math.max(...yrs) < new Date().getFullYear() - 15;
+  let formNote = "";
+  const gs = own.flatMap((s) => [...new Set((s.po?.f ?? []).map((f) => GROUP[f]).filter(Boolean))]);
+  const ours = new Set((formy ?? []).map((f) => GROUP[f]).filter(Boolean));
+  if (gs.length >= 3 && ours.size) {
+    const c = gs.reduce<Record<string, number>>((m, g) => ((m[g!] = (m[g!] || 0) + 1), m), {});
+    const [top, n] = Object.entries(c).sort((x, y) => y[1] - x[1])[0]!;
+    if (n / gs.length >= 0.6 && !ours.has(top) && !Object.keys(c).some((g) => ours.has(g)))
+      formNote = `Studie zkoumaly hlavně ${top}, ne podání, které doporučujeme.`;
+  }
+  return { doses, mix, obs, old, formNote };
+}
+/** Babské léčitelství: human studies of this herb on this very use (not the whole area). */
+const TRC = new Map<string, Study[]>();
+export function tradStudies(t: [string, string, string, string, string?]): Study[] {
+  const key = t[0] + "|" + t[3];
+  let v = TRC.get(key);
+  if (!v) {
+    const rx = t[4] ? new RegExp(t[4]) : null;
+    v = studies(t[0]).filter(
+      (s) =>
+        ["meta_analysis", "clinical_trial", "systematic_review"].includes(s.st) &&
+        (rx ? rx.test(norm(s.ind)) || rx.test(snorm(s)) : s.tp.includes(t[2])),
+    );
+    TRC.set(key, v);
+  }
+  return v;
 }
 export const score = (sp: string, tp: string) => scoreOf(studies(sp, tp), grade(sp, tp));
 export const nscore = (sp: string, nk: string) => scoreOf(nstudies(sp, nk), ngrade(sp, nk));
@@ -215,7 +415,8 @@ export function warns(sp: string, prof: ReadonlySet<string>): Warn[] {
   const ms = medsIn(prof);
   const all: Warn[] = (D.warn[sp] ?? []).map(([f, t]) => {
     const by = medsHitting(ms, f, t);
-    const own = f != "*" && !RETIRED.has(f) && prof.has(f);
+    const own =
+      (f != "*" && !RETIRED.has(f) && prof.has(f)) || (ALIAS[f] != null && prof.has(ALIAS[f]!));
     const low = t.toLowerCase();
     const cond = CONDS.some((c) => prof.has(c.k) && c.rx.test(low));
     const w: Warn = { f, t, hit: own || cond || by.length > 0 };
@@ -259,3 +460,10 @@ export function interactions(
       return { med, items };
     });
 }
+
+/** Risk groups of a herb (from its warnings) – used so two herbs with the same risk are not
+ * recommended together. */
+const RISKS = ["krev", "cukr", "tlak", "jatra", "leky", "ledviny", "imuno"];
+export const riskKeys = (k: string): string[] => [
+  ...new Set((D.warn[k] ?? []).map((w) => w[0]).filter((f) => RISKS.includes(f))),
+];

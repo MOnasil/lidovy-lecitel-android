@@ -32,8 +32,8 @@ export type GuideGroup = {
 
 export const RULE_T: Record<GuideRule["t"], [string, string]> = {
   R: ["riziko", "ix-r"],
-  Z: ["zesiluje účinek", "ix-z"],
-  O: ["oslabuje účinek", "ix-o"],
+  Z: ["↑ posiluje účinek", "ix-z"],
+  O: ["↓ snižuje účinek", "ix-o"],
   V: ["snižuje vstřebávání", "ix-v"],
   L: ["zlepšuje vstřebávání", "ix-l"],
   T: ["doporučení", "ix-l"],
